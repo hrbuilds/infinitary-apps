@@ -562,6 +562,7 @@
 "cardConsentUses" = "使用";
 "cardConsentUsesLine" = "%1$@ を使用: %2$@";
 "cardConsentUsesWhy" = "理由（パネル自身の言葉）:「%1$@」";
+"cardCrewmateAddFiles" = "この行にファイルを追加";
 "cardCrewmateLog" = "乗組員のノート";
 "cardCrewmateSendFailed" = "この行は今は送信できませんでした。";
 "cardCrewmateSurface" = "乗組員";

@@ -562,6 +562,7 @@
 "cardConsentUses" = "Utilise";
 "cardConsentUsesLine" = "Utilise %1$@ : %2$@";
 "cardConsentUsesWhy" = "Pourquoi, selon lui : « %1$@ »";
+"cardCrewmateAddFiles" = "Ajouter des fichiers à cette ligne";
 "cardCrewmateLog" = "La conversation de l’équipier";
 "cardCrewmateSendFailed" = "Cette ligne n’a pas pu être envoyée pour l’instant.";
 "cardCrewmateSurface" = "Équipier";

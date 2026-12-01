@@ -165,6 +165,7 @@
   },
   "cardConsentUsesLine": "{integration} 사용: {names}",
   "cardConsentUsesWhy": "이유(패널의 말): “{why}”",
+  "cardCrewmateAddFiles": "이 줄에 파일 추가",
   "cardCrewmateLog": "선원의 대화",
   "cardCrewmateSendFailed": "지금은 이 줄을 보낼 수 없어요.",
   "cardCrewmateSurface": "선원",

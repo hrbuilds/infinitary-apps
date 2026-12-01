@@ -562,6 +562,7 @@
 "cardConsentUses" = "Usa";
 "cardConsentUsesLine" = "Usa %1$@: %2$@";
 "cardConsentUsesWhy" = "Por qué, en sus palabras: “%1$@”";
+"cardCrewmateAddFiles" = "Agregar archivos a esta línea";
 "cardCrewmateLog" = "Las notas del tripulante";
 "cardCrewmateSendFailed" = "No se pudo enviar esta línea en este momento.";
 "cardCrewmateSurface" = "Tripulante";

@@ -347,12 +347,33 @@
   line-height: var(--leading-body);
   color: var(--accent);
 }
+.fm-crew-compose .add {
+  flex: none;
+  align-self: center;
+  display: flex;
+}
 .fm-crew-compose .to {
   flex: none;
   align-self: center;
   font-size: var(--text-xs);
   color: var(--fg-3);
   white-space: nowrap;
+}
+/* The box: the pictures and files waiting to leave with its line, then the line. A drop lands
+   anywhere in it. */
+.fm-crew-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  border-radius: var(--radius-m);
+}
+.fm-crew-box[data-file-drop="over"] .fm-crew-compose {
+  border-color: var(--accent);
+}
+.fm-crew-held {
+  display: flex;
+  gap: var(--space-2);
+  overflow-x: auto;
 }
 .fm-crew-limit {
   display: flex;

@@ -8,7 +8,7 @@ import { said, saidLine } from "@shared/i18n/said";
 import { ridingAndMore } from "@shared/pictureSets";
 import { CREWMATE_TAB_VIA, type TASK_CARD_VIA } from "@shared/provenance";
 import { keepImages } from "../attachments";
-import { capWithOverflow, type MessageFile } from "../overflow";
+import { capWithOverflow, withPastedFiles } from "../overflow";
 import { NotOpenThere } from "../placed/crewMachines";
 import type { SecretAskEnded } from "../secrets/asks";
 import type { SecretBringEnded } from "../secrets/bring";
@@ -972,14 +972,21 @@ export class CrewSteer {
   async steerFromCrewmateTab(
     taskId: string,
     words: string,
-    more: { notes?: CardNote[] | undefined; images?: TurnImage[] | undefined } = {},
+    more: {
+      notes?: CardNote[] | undefined;
+      images?: TurnImage[] | undefined;
+      files?: readonly { text: string; name?: string | undefined }[] | undefined;
+    } = {},
   ): Promise<CrewSendResult> {
     const text = words.trim();
     // Notes on the task's running page ride the line, with the pictures their marks are drawn
-    // on (docs/task-browser.md, "Pointing at a page"); they need no words beside them.
+    // on (docs/task-browser.md, "Pointing at a page"), and the pictures and text files given to
+    // the box, as a reply under a card carries them; none of them needs words beside it.
     const notes = more.notes?.length ? more.notes : undefined;
     const images = more.images?.length ? more.images : undefined;
-    if (!text && !notes) return { ok: false, text: "There is nothing to send." };
+    const files = more.files?.length ? more.files : undefined;
+    if (!text && !notes && !images && !files)
+      return { ok: false, text: "There is nothing to send." };
     const record = this.core.options.tasks.get(taskId);
     if (!record) return { ok: false, text: "This task is not on the record." };
     if (TaskService.isClosed(record)) {
@@ -994,7 +1001,8 @@ export class CrewSteer {
         {
           facts: {
             kind: "crewmate-tab-line",
-            words: text,
+            // Each file reads as it does under a card: its name, its start and where the rest is.
+            words: withPastedFiles(text, files),
             captainText: words,
             ...(notes ? { notes } : {}),
           },

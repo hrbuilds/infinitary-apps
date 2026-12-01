@@ -1,0 +1,19 @@
+{
+  "entries": [
+    {
+      "id": "crewmate-tab-files",
+      "kind": "improvement",
+      "area": "crewmates",
+      "title": "Hand a crewmate pictures and files from its Crewmate tab",
+      "body": "The box at the foot of a task's Crewmate tab now takes pictures and files the way a reply under a card does: paste them, drop them on the box or press Add files. A picture or text file waits above the box, any other file goes in as its path, and you can send them with nothing typed.",
+      "picture": {
+        "dark": "crewmate-tab-files-dark.webp",
+        "light": "crewmate-tab-files-light.webp",
+        "alt": "A task's Crewmate tab with a screenshot and a notes file waiting above its message box, and the Add files button beside the field"
+      },
+      "noDocsSite": "The docs site does not yet describe giving pictures or files to any message box, so no page lists what the Crewmate tab's box takes.",
+      "provenance": { "origin": "change" }
+    }
+  ],
+  "exclusions": []
+}

@@ -29,7 +29,7 @@ import { isCardOverlayPage } from "../overlay/overlayPage";
  * whichever input is on screen when it finishes.
  */
 
-/** The main input's destination key; a card reply's is its card id. */
+/** The main input's destination key; a card reply's is its card id, a Crewmate tab box's its page queue. */
 export const MAIN_FILES_KEY = "main";
 
 /** One file's outcome, before it touches a draft. */
@@ -43,7 +43,7 @@ export type IntakeResult =
 
 /** Where a file's outcome lands: one draft, named by key, applied through the store. */
 export type FileDestination = {
-  /** "main", or a card's id. */
+  /** "main", a card's id, or a running page's own queue for a Crewmate tab box. */
   key: string;
   /** Whether the input takes files now (not gated, not sending). */
   accepts: () => boolean;

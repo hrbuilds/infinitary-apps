@@ -21179,6 +21179,33 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     }
     return `Why, in its words: “${why}”`;
   }
+  function cardCrewmateAddFiles() {
+    switch (currentLanguage()) {
+      case "ar":
+        return `إضافة ملفات إلى هذا السطر`;
+      case "de":
+        return `Dateien zu dieser Zeile hinzufügen`;
+      case "es":
+        return `Agregar archivos a esta línea`;
+      case "fr":
+        return `Ajouter des fichiers à cette ligne`;
+      case "ja":
+        return `この行にファイルを追加`;
+      case "ko":
+        return `이 줄에 파일 추가`;
+      case "pt-BR":
+        return `Adicionar arquivos a esta linha`;
+      case "zh-Hans":
+        return `向这条消息添加文件`;
+      case "zh-Hant":
+        return `在這一行加入檔案`;
+      case "en-XA":
+        return `[Åðð ƒîļéš ţö ţĥîš ļîñé ~~~~~~~~]`;
+      case "ar-XB":
+        return `‮Add files to this line‬`;
+    }
+    return `Add files to this line`;
+  }
   function cardCrewmateLog() {
     switch (currentLanguage()) {
       case "ar":
@@ -132303,6 +132330,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     cardConsentUsesEvents,
     cardConsentUsesLine,
     cardConsentUsesWhy,
+    cardCrewmateAddFiles,
     cardCrewmateLog,
     cardCrewmateSendFailed,
     cardCrewmateSurface,
@@ -136565,6 +136593,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     "cardConsentUsesEvents": ["count", "integration", "names"],
     "cardConsentUsesLine": ["integration", "names"],
     "cardConsentUsesWhy": ["why"],
+    "cardCrewmateAddFiles": [],
     "cardCrewmateLog": [],
     "cardCrewmateSendFailed": [],
     "cardCrewmateSurface": [],

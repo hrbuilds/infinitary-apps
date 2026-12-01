@@ -191,6 +191,7 @@
   },
   "cardConsentUsesLine": "Utilise {integration} : {names}",
   "cardConsentUsesWhy": "Pourquoi, selon lui : « {why} »",
+  "cardCrewmateAddFiles": "Ajouter des fichiers à cette ligne",
   "cardCrewmateLog": "La conversation de l’équipier",
   "cardCrewmateSendFailed": "Cette ligne n’a pas pu être envoyée pour l’instant.",
   "cardCrewmateSurface": "Équipier",

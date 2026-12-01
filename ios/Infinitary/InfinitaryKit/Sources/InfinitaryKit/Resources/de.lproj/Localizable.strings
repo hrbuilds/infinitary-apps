@@ -562,6 +562,7 @@
 "cardConsentUses" = "Nutzt";
 "cardConsentUsesLine" = "Nutzt %1$@: %2$@";
 "cardConsentUsesWhy" = "Warum, in seinen Worten: „%1$@“";
+"cardCrewmateAddFiles" = "Dateien zu dieser Zeile hinzufügen";
 "cardCrewmateLog" = "Die Notizen des Crewmitglieds";
 "cardCrewmateSendFailed" = "Diese Zeile konnte gerade nicht gesendet werden.";
 "cardCrewmateSurface" = "Crewmitglied";

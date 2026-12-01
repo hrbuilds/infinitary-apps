@@ -329,7 +329,12 @@ export function createCoreDispatcher(options: CoreDispatcherOptions): CoreDispat
       if (!isFeedbackRequest(text))
         return services.supervisor.steer.steerFromCrewmateTab(taskId, text, more);
       await services.firstmate.converse(
-        prepareComposerTurn({ text, taskId, ...(more?.images ? { images: more.images } : {}) }),
+        prepareComposerTurn({
+          text,
+          taskId,
+          ...(more?.images ? { images: more.images } : {}),
+          ...(more?.files ? { files: more.files } : {}),
+        }),
       );
       return { ok: true as const };
     },

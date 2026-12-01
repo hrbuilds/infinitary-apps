@@ -1,4 +1,3 @@
-import { fileSizeWords } from "@shared/attachments";
 import { markNumbers, placeKey, queuedNotesWords, sendNotesLabel } from "@shared/cardNotes";
 import {
   CARD_CHAT_LABEL,
@@ -60,6 +59,7 @@ import { AnnotationControls, NO_NOTES, NoteAnchor, QueuedNotes } from "./Annotat
 import { FOLLOW_SLACK_PX } from "./CrewmateView";
 import { LinkedText } from "./LinkedText";
 import type { CollectAnswers } from "./PrototypeBody";
+import { ReplyPictureChips } from "./ReplyPictureChips";
 import { RevisionLinks } from "./RevisionNavigation";
 import { useMessageEntrance, useWorkingEntrance } from "./SurfaceReveal";
 import {
@@ -404,67 +404,11 @@ export function ReplyRow({
           {files && <PendingFileChips intake={files} />}
         </div>
       )}
-      {images.length > 0 && (
-        <div style={{ display: "flex", gap: "var(--space-2)", overflowX: "auto" }}>
-          {images.map((image) => (
-            <div
-              key={image.id}
-              data-card-reply-picture=""
-              style={{
-                display: "flex",
-                flex: "0 0 auto",
-                alignItems: "center",
-                gap: "var(--space-1)",
-                padding: "var(--space-1)",
-                borderRadius: "var(--radius-s)",
-                background: "var(--bg-2)",
-                border: "1px solid var(--line-1)",
-              }}
-            >
-              <img
-                src={image.preview}
-                alt=""
-                style={{
-                  width: "var(--space-6)",
-                  height: "var(--space-6)",
-                  objectFit: "cover",
-                  borderRadius: "var(--radius-xs)",
-                }}
-              />
-              {image.name && (
-                <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
-                  <span
-                    style={{
-                      maxWidth: "calc(2 * var(--space-9))",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                      color: "var(--fg-1)",
-                    }}
-                  >
-                    {image.name}
-                  </span>
-                  <span style={{ color: "var(--fg-3)", whiteSpace: "nowrap" }}>
-                    {fileSizeWords(Math.floor((image.data.length * 3) / 4))}
-                  </span>
-                </span>
-              )}
-              <IconButton
-                label={
-                  image.name
-                    ? m.cardThreadRemoveNamed({ name: image.name })
-                    : m.cardThreadRemovePicture()
-                }
-                size={20}
-                disabled={sending}
-                onClick={() => removeReplyImage(cardId, image.id)}
-              >
-                ×
-              </IconButton>
-            </div>
-          ))}
-        </div>
-      )}
+      <ReplyPictureChips
+        images={images}
+        sending={sending}
+        onRemove={(id) => removeReplyImage(cardId, id)}
+      />
       <div
         style={
           {

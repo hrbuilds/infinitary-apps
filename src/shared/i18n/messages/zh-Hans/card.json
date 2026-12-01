@@ -165,6 +165,7 @@
   },
   "cardConsentUsesLine": "使用 {integration}：{names}",
   "cardConsentUsesWhy": "原因，用它自己的话说：“{why}”",
+  "cardCrewmateAddFiles": "向这条消息添加文件",
   "cardCrewmateLog": "船员的笔记",
   "cardCrewmateSendFailed": "这条消息暂时无法发送。",
   "cardCrewmateSurface": "船员",

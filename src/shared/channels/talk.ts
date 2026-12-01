@@ -163,14 +163,17 @@ export const talkChannels = {
     surface: "core",
     reach: "views",
     // With it ride the notes on the task's running page and their marked pictures
-    // (docs/task-browser.md, "Pointing at a page"), which need no words (`card-note-places.md`).
+    // (docs/task-browser.md, "Pointing at a page"), which need no words (`card-note-places.md`),
+    // and the pictures and text files given to the box, as a card reply takes them
+    // (`crewmate-tab-files.md`).
     request: z.tuple([
       z.string().min(1).max(64),
       z.string().max(CARD_REPLY_MAX_CHARS),
       z
         .object({
           notes: cardNotesSchema.optional(),
-          images: messagePicturesSchema.optional(),
+          images: z.array(turnImageSchema).max(TURN_IMAGES_MAX).optional(),
+          files: pastedFilesSchema.optional(),
         })
         .optional(),
     ]),

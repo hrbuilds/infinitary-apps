@@ -178,6 +178,7 @@
   },
   "cardConsentUsesLine": "Nutzt {integration}: {names}",
   "cardConsentUsesWhy": "Warum, in seinen Worten: „{why}“",
+  "cardCrewmateAddFiles": "Dateien zu dieser Zeile hinzufügen",
   "cardCrewmateLog": "Die Notizen des Crewmitglieds",
   "cardCrewmateSendFailed": "Diese Zeile konnte gerade nicht gesendet werden.",
   "cardCrewmateSurface": "Crewmitglied",

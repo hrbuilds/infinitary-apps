@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { type CardNote, MARKED_PICTURES_LINE } from "@shared/cardNotes";
 import type { TurnImage } from "@shared/cards";
 import { describe, expect, it, vi } from "vitest";
@@ -8,6 +9,8 @@ import {
   setup,
   tick,
 } from "../../../tests/helpers/crewHarness";
+import { scratchDir } from "../../../tests/helpers/scratchDirs";
+import { initOverflowDir } from "../overflow";
 import type { InboxRow } from "../storage/inboxStore";
 import { TaskEventStore } from "../storage/taskEventStore";
 import { renderWake, replyWordsSpan, type WakeFacts } from "./wakes";
@@ -154,6 +157,65 @@ describe("captain input from the Crewmate tab", () => {
       pointed,
       MARKED_PICTURES_LINE,
     ]);
+    await h.supervisor.sessions.interruptCrewmate(taskId, "cancel");
+    await tick();
+  });
+  /**
+   * Intent: INF-7874's approved plan, part 2 - the Crewmate tab's box sends a line of pictures or
+   * files with no words, the files as a reply under a card carries them.
+   */
+  it("takes a line of pictures alone, and one of text files alone that the crewmate reads whole", async () => {
+    const crewmate = fakeCrewmate();
+    const h = setup(crewmate);
+    const { taskId } = await h.supervisor.intake.commission({
+      title: "Add a Theme toggle to Settings",
+      intent: intentOf("Add a Theme toggle to Settings"),
+    });
+    await vi.waitFor(() => expect(crewmate.promptCalls).toHaveLength(1));
+    // Where a sent file's whole text is kept for its reader.
+    initOverflowDir(scratchDir("infinitary-crewmate-tab-files-"));
+    const accepted: InboxRow[] = [];
+    h.inbox.onEnqueue((row) => {
+      if (row.recipient === taskId) accepted.push(row);
+    });
+    // A real PNG of one red pixel.
+    const picture: TurnImage = {
+      mimeType: "image/png",
+      data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
+      name: "settings-dark.png",
+    };
+
+    expect(
+      await h.supervisor.steer.steerFromCrewmateTab(taskId, "", { images: [picture] }),
+    ).toEqual({ ok: true });
+    // The line keeps its picture's copy around the captain's empty words.
+    expect(accepted.at(-1)?.facts).toMatchObject({
+      kind: "attachments-kept",
+      guidance: { kind: "crewmate-tab-line", words: "", captainText: "" },
+    });
+    expect(crewmate.steer).toHaveBeenLastCalledWith(
+      renderWake({ facts: { kind: "crewmate-tab-line", words: "" } }),
+      [expect.objectContaining({ mimeType: "image/png", data: picture.data })],
+      expect.stringMatching(/^rows:\d+:/),
+    );
+    const steered = h.tasks.timeline(taskId).findLast((event) => event.kind === "steered");
+    expect(steered?.data?.pictures).toHaveLength(1);
+
+    const notes = "# Settings, Appearance\n\n- The Theme row sits under Layout.\n";
+    expect(
+      await h.supervisor.steer.steerFromCrewmateTab(taskId, "", {
+        files: [{ name: "notes.md", text: notes }],
+      }),
+    ).toEqual({ ok: true });
+    const words = (accepted.at(-1)?.facts as { words?: string } | undefined)?.words ?? "";
+    expect(words.startsWith(`[attached file: notes.md]\n${notes.trimEnd()}\n`)).toBe(true);
+    const kept = /full text: (.+)\]$/.exec(words)?.[1];
+    expect(kept && readFileSync(kept, "utf8")).toBe(notes);
+    expect(crewmate.steer).toHaveBeenLastCalledWith(
+      expect.stringContaining(words),
+      undefined,
+      expect.stringMatching(/^rows:\d+:/),
+    );
     await h.supervisor.sessions.interruptCrewmate(taskId, "cancel");
     await tick();
   });

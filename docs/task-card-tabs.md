@@ -93,10 +93,14 @@ With no card docked in the Browser tab, its folded Crewmate line opens this same
 ## Typing
 
 The boxed prompt is the captain's direct door to the crewmate: Enter sends the line as the captain's steer on the crewmate's own lane (`window.infinitary.task.steer`, `inf:task:steer`), the path a reply under its card takes (`docs/card-threads.md`), never a first mate turn.
-`CrewSteer.steerFromCrewmateTab` refuses in words, writing nothing, when no crewmate can be told anything: an empty line with no notes, a task not started, a closed one.
+`CrewSteer.steerFromCrewmateTab` refuses in words, writing nothing, when no crewmate can be told anything: an empty line with no notes, pictures or files, a task not started, a closed one.
 Otherwise the steer is a typed wake (`crewmate-tab-line`, `CREWMATE_TAB_STEER_LEAD` then the captain's words verbatim), recorded as a `steered` event with `via: "crewmate-tab"` (`CREWMATE_TAB_VIA`, `src/shared/provenance.ts`) and the span of the captain's words, which Activity reads as `You told the crewmate: ...`, and one task-less feed line (`toldInCrewmateTabLine`).
 Notes the captain made with Point at on the task's running page wait above the box and leave with its next line, or alone, with one marked picture per held picture (`docs/task-browser.md`, "Pointing at a page"): the wake words them as Pointed at lines after the captain's words, the span covers both, and the transcript's line shows both.
 While notes wait, the box's caption reads Send 1 note or Send N notes, and Enter sends them even with nothing typed.
+The box takes pasted, dropped and chosen pictures and files as a card's reply does (`docs/composer.md`, "Files"): the whole box is the drop target, **Add files** sits beside the field, a picture or text file waits above the field as a chip, and any other file is typed into the line as its path.
+They wait under the page's own queue, beside its notes, so the box's pictures and the pictures its notes mark share one message's four (`pictures-max`), and Enter sends pictures or files with nothing typed.
+They ride `inf:task:steer`'s third value (`images`, `files`), and each file reaches the crewmate as it does under a card: its name, its start and where its whole text is kept.
+A desktop view offers them only when its home lists `crewmate-tab-files`.
 The first mate reads it on the task's timeline.
 The accepted inbox fact also retains `captainText` before delivery normalization, without adding it to the rendered guidance.
 The task event keeps that original input in its private `captain_text` column after delivery acknowledgement; `TaskEventStore.captainText` reads it by task and event identity.
@@ -104,7 +108,7 @@ Published timeline events and their data omit this private field, and transcript
 Older events have no original caption, which is unknown rather than reconstructed from their rendered text.
 When the line passes one of the app's holds or tells the crewmate to go on without asking, the crewmate relays it with `needs_firstmate`, and the first mate records it as the captain's override with `from` as `crewmate-tab`, the words read from that steer (`docs/delivery-rigor.md`, "The holds").
 A Pi or Claude crewmate takes it at its next step inside the running turn; an idle one takes it as a new turn.
-A refused line keeps its draft and says why under the prompt; a draft also survives the card hiding and showing again, in memory only.
+A refused line keeps its draft, chips and notes and says why under the prompt; a draft also survives the card hiding and showing again, in memory only.
 
 ⌃C with the prompt focused, or Stop in the status line, is the captain's interrupt of the running turn (`inf:task:interrupt`, `CrewSteer.interruptFromCrewmateTab`), on the path the first mate's `interrupt_crewmate` takes: the task stays active and steerable, the interrupt is an `interrupted` event with `via: "crewmate-tab"`, and the turn's end writes the feed line every interrupt does.
 With no turn running it refuses.

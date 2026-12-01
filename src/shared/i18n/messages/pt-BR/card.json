@@ -191,6 +191,7 @@
   },
   "cardConsentUsesLine": "Usa {integration}: {names}",
   "cardConsentUsesWhy": "Por quê, nas palavras dele: “{why}”",
+  "cardCrewmateAddFiles": "Adicionar arquivos a esta linha",
   "cardCrewmateLog": "A sessão do tripulante",
   "cardCrewmateSendFailed": "Não foi possível enviar esta linha agora.",
   "cardCrewmateSurface": "Tripulante",

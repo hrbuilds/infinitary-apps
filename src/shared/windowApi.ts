@@ -371,8 +371,15 @@ export type FirstmateApi = {
     steer: (
       taskId: string,
       text: string,
-      /** The notes on the task's running page and their marked pictures, which leave with the line. */
-      more?: { notes?: CardNote[]; images?: TurnImage[] },
+      /**
+       * The notes on the task's running page with their marked pictures, and the pictures and
+       * text files given to the box, which leave with the line.
+       */
+      more?: {
+        notes?: CardNote[];
+        images?: TurnImage[];
+        files?: { text: string; name?: string }[];
+      },
     ) => Promise<CrewSendResult>;
     /** ⌃C or Stop in the Crewmate tab: his interrupt of the crewmate's running turn. */
     interrupt: (taskId: string) => Promise<CrewSendResult>;
