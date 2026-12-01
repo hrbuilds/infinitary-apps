@@ -101,9 +101,11 @@ The box takes pasted, dropped and chosen pictures and files as a card's reply do
 They wait under the page's own queue, beside its notes, so the box's pictures and the pictures its notes mark share one message's four (`pictures-max`), and Enter sends pictures or files with nothing typed.
 They ride `inf:task:steer`'s third value (`images`, `files`), and each file reaches the crewmate as it does under a card: its name, its start and where its whole text is kept.
 The files sit in the wake's own `files` fact, after the captain's words and outside their span, so nothing cites a file's text as words the captain typed; a reply under a card keeps its files the same way.
+The timeline's steered event leaves the files block out of its text and names where it stood (`filesAt`), so the transcript still matches the line in the crewmate's prompt, and a card's citation reads the reply's saved caption, never its thread row with the files.
 A task on another computer gets each file's whole copy in its hand-over folder before the line counts as sent; a copy that cannot cross refuses the line, which stays in the box.
-A desktop view offers them only when its home lists `crewmate-tab-files`, read again each time the link to the home comes back, and refuses a line with files, or pictures alone, to a home without it.
-The Crewmate tab and the browser's dock draw the same box, so they share one draft and one send per task.
+A reply under a card to such a task is refused before its thread records it when that computer cannot take files; otherwise it is recorded on the lane at once, with its guidance hold, behind a line about the files, and the lane is held while they cross (`CrewSteer.steerReplyWithFiles`).
+A desktop view offers them only when its home lists `crewmate-tab-files`, read again each time the link to the home comes back, and refuses a line with files, or pictures alone, to a home without it, and a line longer than one frame of the link.
+The Crewmate tab and the browser's dock draw the same box, so they share one draft, one send and one refusal per task, kept in the shell's reply store under the page's queue.
 The first mate reads it on the task's timeline.
 The accepted inbox fact also retains `captainText` before delivery normalization, without adding it to the rendered guidance.
 The task event keeps that original input in its private `captain_text` column after delivery acknowledgement; `TaskEventStore.captainText` reads it by task and event identity.
@@ -111,7 +113,7 @@ Published timeline events and their data omit this private field, and transcript
 Older events have no original caption, which is unknown rather than reconstructed from their rendered text.
 When the line passes one of the app's holds or tells the crewmate to go on without asking, the crewmate relays it with `needs_firstmate`, and the first mate records it as the captain's override with `from` as `crewmate-tab`, the words read from that steer (`docs/delivery-rigor.md`, "The holds").
 A Pi or Claude crewmate takes it at its next step inside the running turn; an idle one takes it as a new turn.
-A refused line keeps its draft, chips and notes and says why under the prompt; a draft also survives the card hiding and showing again, in memory only.
+A refused line keeps its draft, chips and notes and says why under the prompt, in the words the core or the view gave; a draft also survives the card hiding and showing again, in memory only.
 
 ⌃C with the prompt focused, or Stop in the status line, is the captain's interrupt of the running turn (`inf:task:interrupt`, `CrewSteer.interruptFromCrewmateTab`), on the path the first mate's `interrupt_crewmate` takes: the task stays active and steerable, the interrupt is an `interrupted` event with `via: "crewmate-tab"`, and the turn's end writes the feed line every interrupt does.
 With no turn running it refuses.

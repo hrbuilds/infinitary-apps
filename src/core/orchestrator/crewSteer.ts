@@ -620,11 +620,17 @@ export class CrewSteer {
       body.facts.kind === "crewmate-tab-line"
         ? body.facts.captainText
         : undefined;
+    const files =
+      typeof body !== "string" &&
+      (body.facts.kind === "crewmate-tab-line" || body.facts.kind === "thread-reply")
+        ? body.facts.files
+        : undefined;
     const source: SteerSource = {
       ...given,
       ...(words ? { words } : {}),
       ...(captainText !== undefined ? { captainText } : {}),
       ...(attachments?.length ? { pictures: attachments } : {}),
+      ...(files ? { files } : {}),
     };
     const reviewBuilder = this.core.reviewBuilderOf(this.core.options.tasks.get(taskId));
     const hasImages = Boolean(images?.length);
@@ -941,9 +947,16 @@ export class CrewSteer {
     outcome: SteerDelivery,
     inboxId: number,
   ): void {
+    // The files block sits after the captain's words, so their span stands without it.
+    const filesAt = source.files ? message.indexOf(`\n${source.files}`) : -1;
+    const text =
+      filesAt < 0
+        ? message
+        : message.slice(0, filesAt) + message.slice(filesAt + 1 + (source.files?.length ?? 0));
     try {
       this.core.options.tasks.turns.recordSteer(taskId, {
-        text: message,
+        text,
+        ...(filesAt < 0 ? {} : { filesAt }),
         actor: source.actor,
         outcome,
         via: source.via,
@@ -970,23 +983,34 @@ export class CrewSteer {
    * in words and writes nothing.
    */
   /**
+   * Why a captain's message with text files cannot reach this task's computer, answered before
+   * the message is accepted: a work computer whose Infinitary takes no hand-over files.
+   */
+  filesRefusal(taskId: string): Error | undefined {
+    const machine = this.core.facts.machineOf(taskId);
+    if (machine === LOCAL_MACHINE_ID) return undefined;
+    const machines = this.core.options.machines;
+    return machines?.sourceFile && machines.takesHandover?.(machine)
+      ? undefined
+      : new Error(
+          "Update Infinitary on the work computer before it can receive this message’s attachments.",
+        );
+  }
+
+  /**
    * The text files a captain's message hands a task's crewmate, as it reads them (`withPastedFiles`
    * wrote each full copy here). A task on another computer gets each copy in its hand-over folder
-   * first and reads that path, so a message sent means its crewmate can open every file whole;
-   * a copy that cannot cross throws, and the message is not sent.
+   * first and reads that path, so its crewmate can open every file whole; a copy that cannot cross
+   * throws.
    */
   async crewmateFiles(
     taskId: string,
     block: string,
     kept: readonly MessageFile[],
   ): Promise<string> {
-    const machine = this.core.facts.machineOf(taskId);
-    if (machine === LOCAL_MACHINE_ID || kept.length === 0) return block;
-    const machines = this.core.options.machines;
-    if (!machines?.sourceFile || !machines.takesHandover?.(machine))
-      throw new Error(
-        "Update Infinitary on the work computer before it can receive this message’s attachments.",
-      );
+    if (kept.length === 0 || this.core.facts.machineOf(taskId) === LOCAL_MACHINE_ID) return block;
+    const refused = this.filesRefusal(taskId);
+    if (refused) throw refused;
     let there = block;
     for (const file of kept) {
       const copy = await this.core.sessions.deliverHandover(
@@ -998,6 +1022,55 @@ export class CrewSteer {
       there = there.split(file.path).join(copy.path);
     }
     return there;
+  }
+
+  /**
+   * A captain's reply under a card with text files, already accepted on its thread: on this
+   * computer the files ride the reply; to a task on another computer the reply is recorded on
+   * its lane now, with its guidance hold, behind a line about the files, and the lane is held
+   * while they cross, as a first mate's files_from hand-over holds it. The line then carries the
+   * files; one that fails leaves it saying they did not arrive, and `failed` hears why.
+   */
+  async steerReplyWithFiles(
+    taskId: string,
+    reply: (files?: string) => WakeBody,
+    block: string,
+    kept: readonly MessageFile[],
+    source: NonNullable<Parameters<CrewSteer["steerCrewmate"]>[3]>,
+    failed: (why: string) => void,
+  ): Promise<void> {
+    if (kept.length === 0 || this.core.facts.machineOf(taskId) === LOCAL_MACHINE_ID) {
+      await this.steerCrewmate(taskId, reply(block || undefined), "captain", source);
+      return;
+    }
+    const checked = this.checkSteer(taskId, "captain", source);
+    let resolveLine: (inboxId: number) => void = () => {};
+    const line = new Promise<number>((resolve) => {
+      resolveLine = resolve;
+    });
+    const before = this.handing.get(taskId) ?? Promise.resolve();
+    const crossing = before.then(async () => {
+      const lineId = await line;
+      if (lineId < 0) return;
+      try {
+        const there = await this.crewmateFiles(taskId, block, kept);
+        if (!this.core.options.inbox.revise(lineId, there))
+          this.core.options.inbox.enqueue(taskId, there);
+      } catch (caught) {
+        failed(caught instanceof Error ? caught.message : String(caught));
+      }
+    });
+    this.handing.set(taskId, crossing);
+    void crossing.then(() => this.handOverEnded(taskId, crossing));
+    const lineId = this.core.options.inbox.enqueue(taskId, CAPTAIN_FILES_MISSING);
+    try {
+      await this.sendSteer(taskId, reply(), "captain", checked, true);
+    } catch (caught) {
+      this.core.options.inbox.withdraw([lineId]);
+      resolveLine(-1);
+      throw caught;
+    }
+    resolveLine(lineId);
   }
 
   async steerFromCrewmateTab(
@@ -1087,6 +1160,11 @@ export class CrewSteer {
  * The line a hand-over's message is read after while its files cross, as it
  * stands if they never arrive: a quit or a failure leaves it so.
  */
+/** The line before a captain's reply whose files are crossing, as it reads if they never arrive. */
+const CAPTAIN_FILES_MISSING =
+  // i18n-exempt: served to the crewmate, never shown to a person
+  "The captain sent text files with the message below, but they did not arrive on this computer. If you need them, say so in your report.";
+
 function handoverMissingLine(from: string): string {
   return `Files from ${from} were to come with the message below, but they did not arrive. If you need them, say so in your report.`;
 }

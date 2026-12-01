@@ -588,6 +588,7 @@ export class CrewSupervisor {
       syncCaptainGate: (taskId, at) => this.ladder.syncCaptainGate(taskId, at),
       runtime: (taskId) => this.tasks.get(taskId),
       sweepTaskLane: (taskId, at) => this.watch.sweepTaskLane(taskId, at),
+      captainCaption: (cardId, messageId) => options.cardStore.captainCaption(cardId, messageId),
     });
     // A task that now carries on earlier work reads that work's yeses too (INF-3170 piece 2).
     // The notice writes, so it runs after the change notification, never inside it.

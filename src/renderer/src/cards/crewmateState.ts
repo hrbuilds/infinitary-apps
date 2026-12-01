@@ -63,23 +63,3 @@ export function cardOfBlock(
   }
   return detail.cards.find((card) => card.title === block.title);
 }
-
-/**
- * A typed line's draft per task, kept while the card hides and shows again; never saved. The
- * Crewmate tab and the browser's dock draw the same box, so each reads this one draft live.
- */
-const drafts = new Map<string, string>();
-const draftListeners = new Set<() => void>();
-
-export const crewDraftOf = (taskId: string): string => drafts.get(taskId) ?? "";
-
-export function keepCrewDraft(taskId: string, text: string): void {
-  if (text) drafts.set(taskId, text);
-  else drafts.delete(taskId);
-  for (const listener of draftListeners) listener();
-}
-
-export function onCrewDrafts(listener: () => void): () => void {
-  draftListeners.add(listener);
-  return () => draftListeners.delete(listener);
-}

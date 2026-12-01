@@ -205,9 +205,11 @@ export function createApi(ipc: BridgeIpc, files: BridgeFiles): FirstmateApi {
           ? invoke("inf:task:move", taskId, to, options)
           : invoke("inf:task:move", taskId, to),
       steer: (taskId, text, more) =>
-        more
-          ? invoke("inf:task:steer", taskId, text, more)
-          : invoke("inf:task:steer", taskId, text),
+        readableRequest("inf:task:steer", () =>
+          more
+            ? invoke("inf:task:steer", taskId, text, more)
+            : invoke("inf:task:steer", taskId, text),
+        ),
       interrupt: (taskId) => invoke("inf:task:interrupt", taskId),
     },
     automation: {

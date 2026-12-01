@@ -63,7 +63,7 @@ import type { SecretClipboard } from "../../core/secrets/clipboard";
 import { BrowserWatches, isBrowserWatchChannel } from "./browserWatches";
 import { skippedAnswersFor } from "./cardAnswerSkipped";
 import { noteWordsUnheard, pressInputFor } from "./cardPressInput";
-import { crewmateFilesUnheard } from "./crewmateTabFiles";
+import { crewmateFilesUnheard, crewmateLineTooLong } from "./crewmateTabFiles";
 import { MacApprover, type MacApproverHost } from "./macApprover";
 import { namedCards, namedHere, namedHereError } from "./namedHere";
 import { PairedClipboard } from "./pairedClipboard";
@@ -745,6 +745,10 @@ export class ViewBackend {
     if (crewmateFilesUnheard(channel, rawArgs, this.link.state().homeChanges))
       throw new Error(
         `Update Infinitary on ${HOME.the} before pictures or files go from the Crewmate tab.`,
+      );
+    if (crewmateLineTooLong(channel, rawArgs))
+      throw new Error(
+        `This message is too large to send to ${HOME.the}. Send fewer or smaller pictures or files.`,
       );
     // The window's preload reads the answer against the contract, as it reads this Mac's own,
     // with the other Mac's own words naming it where they say this computer.

@@ -366,7 +366,15 @@ function sentLines(
   steers: readonly TaskEvent[],
   delivered: Set<number>,
 ): CrewLine[] {
-  const carries = (steer: TaskEvent) => steer.text.trim() && text.includes(steer.text.trim());
+  const carries = (steer: TaskEvent) => {
+    const at = steer.data?.filesAt;
+    if (typeof at !== "number" || at < 0 || at > steer.text.length)
+      return steer.text.trim() && text.includes(steer.text.trim());
+    // The record left the files block out at `filesAt`; the prompt holds both sides around it.
+    const head = steer.text.slice(0, at).trim();
+    const start = head ? text.indexOf(head) : -1;
+    return start >= 0 && text.includes(steer.text.slice(at).trim(), start + head.length);
+  };
   const fresh = steers.filter((steer) => !delivered.has(steer.id) && carries(steer));
   // A steer the crewmate was sent again - a turn's end took it back and sent it
   // as the next turn - reads as its sender's line again, never as the app's.

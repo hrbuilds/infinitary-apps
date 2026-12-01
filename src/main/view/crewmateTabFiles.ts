@@ -1,4 +1,5 @@
 import { contractChange, listsChange } from "@core/connection/contractChanges";
+import { CONNECTION_MAX_FRAME_BYTES } from "@shared/connection";
 
 /** Pictures and files from a task's Crewmate tab box (`crewmate-tab-files.md`). */
 export const CREWMATE_TAB_FILES = contractChange("crewmate-tab-files");
@@ -17,4 +18,18 @@ export function crewmateFilesUnheard(
   const more = (rawArgs[2] ?? {}) as { notes?: unknown[]; images?: unknown[]; files?: unknown[] };
   if (more.files?.length) return true;
   return !words && !more.notes?.length && Boolean(more.images?.length);
+}
+
+/** Room the link's request envelope takes around a line's arguments in one frame. */
+const ENVELOPE_BYTES = 64 * 1024;
+
+/**
+ * Whether a Crewmate tab line is longer than one frame of the link to the home: sent, it would
+ * close the link and lose the line. It is refused here instead, so the box keeps it.
+ */
+export function crewmateLineTooLong(channel: string, rawArgs: unknown[]): boolean {
+  if (channel !== "inf:task:steer") return false;
+  return (
+    Buffer.byteLength(JSON.stringify(rawArgs), "utf8") > CONNECTION_MAX_FRAME_BYTES - ENVELOPE_BYTES
+  );
 }

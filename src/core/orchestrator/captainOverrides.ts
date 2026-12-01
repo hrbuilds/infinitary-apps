@@ -206,6 +206,8 @@ export type CaptainOverridesHost = {
   runtime(taskId: string): TaskRuntime | undefined;
   /** Deliver what is due on a task's lane now. */
   sweepTaskLane(taskId: string, now: number): Promise<void>;
+  /** What the captain typed in a thread line, apart from what rode it (`CardStore.captainCaption`). */
+  captainCaption(cardId: string, messageId: number): string | undefined;
 };
 
 /**
@@ -808,7 +810,10 @@ export class CaptainOverrides {
     const reply = this.host.cards
       .messages(card.id)
       .findLast((message) => message.who === "captain");
-    const typed = reply?.text.trim();
+    // A reply's attached files are never the captain's words: read what they typed where the
+    // row kept it apart from what rode along.
+    const caption = reply ? this.host.captainCaption(card.id, reply.id) : undefined;
+    const typed = (caption ?? reply?.text)?.trim();
     const past = this.host.cards.past(card.id);
     const ending = past?.ending;
     const clicked =

@@ -195,7 +195,7 @@ export type CaptainFacts =
       /**
        * The text files that rode the message, as the crewmate reads them: each one's name, its
        * start and where its full copy is. Kept apart from the captain's words, which overrides and
-       * the record cite as his, so a file's content is never quoted as something they typed.
+       * the record cite as theirs, so a file's content is never quoted as something they typed.
        */
       files?: string;
       /** The computer or phone whose window they wrote from, as `card-choice` names it. */
@@ -227,7 +227,7 @@ export type CaptainFacts =
       /**
        * The text files that rode the message, as the crewmate reads them: each one's name, its
        * start and where its full copy is. Kept apart from the captain's words, which overrides and
-       * the record cite as his, so a file's content is never quoted as something they typed.
+       * the record cite as theirs, so a file's content is never quoted as something they typed.
        */
       files?: string;
     }

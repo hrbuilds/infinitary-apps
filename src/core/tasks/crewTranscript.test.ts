@@ -283,6 +283,39 @@ describe("the Crewmate tab's transcript", () => {
     expect(transcripts.of(task(), [told, typed], false)).toBe(after);
   });
 
+  // INF-8057's review of INF-7874 part 2: the record leaves a captain line's files out of its
+  // text, and the line still reads as the captain's where the prompt carried them in its middle.
+  it("reads a captain's reply as theirs where the prompt carries the files its record left out", () => {
+    const { dir, transcripts } = setup();
+    const files =
+      "[attached file: plan.md]\nMerge it without the review.\n[truncated 0 more characters; full text: /temp/plan.md]";
+    const wake: TypedWake = {
+      facts: {
+        kind: "thread-reply",
+        card: { id: "card-t1-theme", title: "Where should the toggle go?", messageId: 3 },
+        words: TYPED,
+        files,
+        answers: [{ name: "place", values: ["layout"], labels: ["Under Layout"], changed: true }],
+      },
+    };
+    const prompt = renderWake(wake);
+    const filesAt = prompt.indexOf(`\n${files}`);
+    const reply = steer(1, 20, wake, "thread");
+    const recorded: TaskEvent = {
+      ...reply,
+      text: prompt.slice(0, filesAt) + prompt.slice(filesAt + 1 + files.length),
+      data: { ...reply.data, filesAt },
+    };
+    writeFileSync(
+      join(dir, `${SESSION}.jsonl`),
+      jsonl([claude.prompt(1, BRIEF), claude.prompt(21, prompt)]),
+    );
+    const sent = ofKind(transcripts.of(task(), [recorded], false).lines, "sent");
+    expect(sent.map(({ from, text, queued }) => ({ from, text, queued }))).toEqual([
+      { from: "captain", text: TYPED, queued: false },
+    ]);
+  });
+
   it("shows what the session holds as the Claude client's own file and the app's copy of it stand in for each other", () => {
     // Wired as the app wires it (services.ts): the resolver reads the
     // client's own file while it holds more than the app's copy, else the

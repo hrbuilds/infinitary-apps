@@ -25,9 +25,12 @@ import {
   workComputer,
 } from "../../../tests/helpers/crewHarness";
 import { scratchDir } from "../../../tests/helpers/scratchDirs";
+import { PlacedTasks } from "../helper/placedTasks";
 import { initOverflowDir } from "../overflow";
 import { crewmateHandoverDir } from "../paths";
-import { handoverFileName, keepHandoverFiles } from "../tasks/handoverFiles";
+import { sendSourceFile } from "../placed/sourceFiles";
+import type { WorkDevices } from "../placed/workDevices";
+import { HANDOVER_IN_DIR_NAME, handoverFileName, keepHandoverFiles } from "../tasks/handoverFiles";
 import { seedTask } from "../tasks/seedTask";
 import { TaskService } from "../tasks/taskService";
 import { BACKLOG_STEER_LINE } from "./crewTurns";
@@ -542,39 +545,151 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     ]);
   });
 
-  // INF-8057's review of INF-7874 part 2: a file given in the Crewmate tab's box reaches a
-  // crewmate on a computer that runs work whole, before the line is answered as sent.
-  it("hands a Crewmate tab line's file to a work computer before the line is sent, and keeps the line when it cannot", async () => {
-    let takesHandover = false;
-    const copies: string[] = [];
-    const sourceFile = vi.fn(
-      async (_machine: string, taskId: string, file: string, path: string) => {
-        copies.push(readFileSync(path, "utf8"));
-        return `/mini/temp/${taskId}/${file}`;
-      },
-    );
-    const h = await running({ sourceFile, takesHandover: () => takesHandover });
-    h.tasks.placement.setDevice(h.taskId, MINI);
-    initOverflowDir(scratchDir("infinitary-crew-steer-files-"));
+  // INF-8057's review of INF-7874 part 2: a file given in the Crewmate tab's box or a card reply
+  // reaches a crewmate on a computer that runs work whole, through that computer's own receiving
+  // door (`PlacedTasks.sourceFile`, here in a scratch folder), before the crewmate reads it.
+  describe("a captain's text file for a task on a work computer", () => {
     const notes = "# Settings, Appearance\n\n- The Theme row sits under Layout.\n";
-    const line = { files: [{ name: "notes.md", text: notes }] };
-
-    expect(await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "", line)).toEqual({
-      ok: false,
-      text: "Update Infinitary on the work computer before it can receive this message’s attachments.",
-    });
-    expect(sourceFile).not.toHaveBeenCalled();
-    expect(h.crewmate.steer).not.toHaveBeenCalled();
-
-    takesHandover = true;
-    expect(await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "", line)).toEqual({
-      ok: true,
-    });
-    expect(copies).toEqual([notes]);
     const file = handoverFileName("notes.md", createHash("sha256").update(notes).digest("hex"));
-    await vi.waitFor(() => expect(h.crewmate.steer).toHaveBeenCalledTimes(1));
-    const told = String(h.crewmate.steer.mock.calls[0]?.[0]);
-    expect(told).toContain(`full text: /mini/temp/${h.taskId}/${file}]`);
-    expect(told).not.toContain(String(sourceFile.mock.calls[0]?.[3]));
+
+    async function placed() {
+      const receiver = new PlacedTasks(scratchDir("infinitary-crew-steer-receiver-"));
+      let takesHandover = false;
+      let hold: Promise<void> | undefined;
+      let broken = false;
+      const devices = {
+        ask: async (_machine: string, _channel: string, args: unknown[]) => {
+          await hold;
+          if (broken) throw new Error("The work computer went out of reach.");
+          return receiver.sourceFile(args[0] as Parameters<PlacedTasks["sourceFile"]>[0]);
+        },
+      } as unknown as WorkDevices;
+      const h = await running({
+        sourceFile: (
+          machine: string,
+          taskId: string,
+          name: string,
+          path: string,
+          into?: "handover",
+        ) => sendSourceFile(devices, machine, taskId, name, path, into),
+        takesHandover: () => takesHandover,
+      });
+      h.tasks.placement.setDevice(h.taskId, MINI);
+      initOverflowDir(scratchDir("infinitary-crew-steer-files-"));
+      const there = join(receiver.folders(h.taskId).temp, HANDOVER_IN_DIR_NAME, file);
+      let release = () => {};
+      return {
+        ...h,
+        there,
+        takes: () => {
+          takesHandover = true;
+        },
+        holdOnce: () => {
+          hold = new Promise<void>((resolve) => {
+            release = () => {
+              hold = undefined;
+              resolve();
+            };
+          });
+        },
+        release: () => release(),
+        breakLink: () => {
+          broken = true;
+        },
+      };
+    }
+
+    it("sends a Crewmate tab line only once its file has arrived there, and keeps the line when it cannot", async () => {
+      const h = await placed();
+      const line = { files: [{ name: "notes.md", text: notes }] };
+      const update =
+        "Update Infinitary on the work computer before it can receive this message’s attachments.";
+      expect(await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "", line)).toEqual({
+        ok: false,
+        text: update,
+      });
+
+      h.takes();
+      h.breakLink();
+      expect(await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "", line)).toEqual({
+        ok: false,
+        text: "The work computer went out of reach.",
+      });
+      expect(steers(h, h.taskId)).toEqual([]);
+      expect(h.crewmate.steer).not.toHaveBeenCalled();
+    });
+
+    it("delivers the Crewmate tab line after its whole file is on the work computer", async () => {
+      const h = await placed();
+      h.takes();
+      h.holdOnce();
+      const sent = h.supervisor.steer.steerFromCrewmateTab(h.taskId, "", {
+        files: [{ name: "notes.md", text: notes }],
+      });
+      await tick();
+      expect(steers(h, h.taskId)).toEqual([]);
+      expect(h.crewmate.steer).not.toHaveBeenCalled();
+
+      h.release();
+      expect(await sent).toEqual({ ok: true });
+      expect(readFileSync(h.there, "utf8")).toBe(notes);
+      await vi.waitFor(() => expect(h.crewmate.steer).toHaveBeenCalledTimes(1));
+      expect(String(h.crewmate.steer.mock.calls[0]?.[0])).toContain(`full text: ${h.there}]`);
+    });
+
+    it("keeps a card reply on the lane while its file crosses, and refuses one the computer cannot take before it is accepted", async () => {
+      const h = await placed();
+      const cardId = h.supervisor.cards.emitCrewmateCard(
+        h.taskId,
+        {
+          id: "theme-row",
+          title: "Where should the Theme row go?",
+          body: "<p>The Theme row can sit under Layout or under Colors.</p>",
+          actions: [],
+        },
+        "Count presses",
+        "Scripted model",
+        undefined,
+        false,
+      );
+      const captainLines = () =>
+        h.supervisor.cards.messages(cardId).filter((message) => message.who === "captain");
+      const files = [{ name: "notes.md", text: notes }];
+      expect(() =>
+        h.supervisor.cardActions.replyToCard(
+          cardId,
+          "Like this",
+          undefined,
+          undefined,
+          undefined,
+          files,
+        ),
+      ).toThrow("Update Infinitary on the work computer");
+      expect(captainLines()).toEqual([]);
+
+      h.takes();
+      h.holdOnce();
+      h.supervisor.cardActions.replyToCard(
+        cardId,
+        "Like this",
+        undefined,
+        undefined,
+        undefined,
+        files,
+      );
+      await tick();
+      expect(captainLines()).toHaveLength(1);
+      expect(steers(h, h.taskId)).toEqual(["recorded-held"]);
+      expect(h.supervisor.steer.handingOver(h.taskId)).toBe(true);
+      expect(h.crewmate.steer).not.toHaveBeenCalled();
+
+      h.release();
+      await vi.waitFor(() => expect(h.supervisor.steer.handingOver(h.taskId)).toBe(false));
+      expect(readFileSync(h.there, "utf8")).toBe(notes);
+      await vi.waitFor(() => expect(h.crewmate.steer).toHaveBeenCalledTimes(1));
+      const told = String(h.crewmate.steer.mock.calls[0]?.[0]);
+      expect(told.indexOf(`full text: ${h.there}]`)).toBeGreaterThanOrEqual(0);
+      expect(told.indexOf(`full text: ${h.there}]`)).toBeLessThan(told.indexOf("Like this"));
+    });
   });
 });

@@ -82,16 +82,11 @@ export type SteerSource = {
   captainText?: string;
   /** The kept copies of the pictures it carries, which its timeline event names. */
   pictures?: readonly AttachmentRef[];
-  /** The text files the captain sent with it, by name and size, which its timeline event names. */
-  files?: readonly SentFile[];
-  /** How long the captain's own words are before their files' previews (`steerCrewmate`). */
-  typedLength?: number;
-  /** The captain's messages a first mate steer names, accepted on the task as its row is recorded (`TaskCapture.acceptAsks`). */
-  named?: {
-    asks: readonly string[];
-    /** How many of their pictures' saved copies could not be read, said on its row as not arrived. */
-    gone?: number;
-  };
+  /**
+   * The text files block the message carries (a captain line's `files`): delivered to the
+   * crewmate, never written into the timeline event, which others read as the captain's line.
+   */
+  files?: string;
 };
 
 export const SUPERVISOR_STEER: SteerSource = {

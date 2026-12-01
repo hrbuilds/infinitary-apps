@@ -56,7 +56,11 @@ test("pictures and files given to the Crewmate tab's box every way leave as a li
   ];
   bridge.answer("inf:files:choose", () => chosen);
   let answer: { ok: true } | { ok: false; text: string } = { ok: true };
-  bridge.answer("inf:task:steer", () => answer);
+  let thrown: string | undefined;
+  bridge.answer("inf:task:steer", () => {
+    if (thrown) throw new Error(thrown);
+    return answer;
+  });
   await openSize();
   await openWindow(bridge);
   const { useShellStore } = await import("../../src/renderer/src/app/store");
@@ -149,10 +153,19 @@ test("pictures and files given to the Crewmate tab's box every way leave as a li
   expect(pictures()).toBe(1);
   expect(fileChips()).toBe(1);
   await expect.element(field).toHaveValue("Match this picture");
-  answer = { ok: true };
+  // A reason the view or its home throws, such as an update it needs, is said as given.
+  thrown = "Update Infinitary on the other Mac before pictures or files go from the Crewmate tab.";
   await userEvent.click(field);
   await userEvent.keyboard("{Enter}");
   await expect.poll(() => steers().length).toBe(5);
+  await expect.element(page.getByRole("alert")).toHaveTextContent(thrown);
+  expect(pictures()).toBe(1);
+  expect(fileChips()).toBe(1);
+  thrown = undefined;
+  answer = { ok: true };
+  await userEvent.click(field);
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => steers().length).toBe(6);
   await expect.poll(pictures).toBe(0);
   await expect.element(field).toHaveValue("");
 

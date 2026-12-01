@@ -660,7 +660,9 @@ export class TaskTurns {
         cardId: input.cardId,
         inboxId: input.inboxId,
         ...(input.panel ? { panel: input.panel } : {}),
-        ...(input.words ? spanIn(text, input.text, input.words) : {}),
+        // The span stands only on the text it was measured on.
+        ...(input.words && text === input.text ? { words: input.words } : {}),
+        ...(input.filesAt !== undefined && text === input.text ? { filesAt: input.filesAt } : {}),
         ...(input.actor === "captain" && input.pictures?.length
           ? { pictures: input.pictures }
           : {}),

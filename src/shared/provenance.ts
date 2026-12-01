@@ -170,6 +170,12 @@ export const steerEventDataSchema = z.object({
    */
   words: z.object({ from: z.number(), to: z.number() }).optional(),
   /**
+   * Where the text files block the crewmate read stood in the event's text, which leaves it
+   * out: a file's contents and paths are never recorded as the captain's line. The record's
+   * transcript matches the line in the crewmate's prompt around it.
+   */
+  filesAt: z.number().optional(),
+  /**
    * The kept copies of the pictures the captain sent with it (docs/composer.md,
    * "Pictures you sent"): the lane row that also names them is deleted once
    * delivered, so this is the line's lasting link. Never sent to a view

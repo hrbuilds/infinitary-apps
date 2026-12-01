@@ -14,15 +14,7 @@ import { browserDriverOf } from "@shared/taskBrowser";
 import { taskFactsOf } from "@shared/taskFacts";
 import type { TaskDetail } from "@shared/tasks";
 import type React from "react";
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ComposerNoticeView } from "../app/ComposerNotice";
 import { useDictationField } from "../app/dictationField";
 import { useCommandKeys } from "../app/keyHints";
@@ -48,15 +40,7 @@ import "./crewmate.css";
 import { AnnotationPopover, NO_NOTES, QueuedNotes } from "./AnnotationControls";
 import { collapseIcon, openIcon } from "./CardThread";
 import { CrewmateLines } from "./CrewmateLines";
-import {
-  type CrewState,
-  crewDraftOf,
-  crewStateOf,
-  keepCrewDraft,
-  liveWords,
-  onCrewDrafts,
-  runningCalls,
-} from "./crewmateState";
+import { type CrewState, crewStateOf, liveWords, runningCalls } from "./crewmateState";
 import { forgetMarked, markedPictureCount, markedPictures, pageQueue } from "./markedPictures";
 import { RecordPaneChrome } from "./RecordPaneChrome";
 import { ReplyPictureChips } from "./ReplyPictureChips";
@@ -259,17 +243,20 @@ function Composer({
   onInterrupt: () => void;
   compact?: boolean;
 }) {
-  // One draft and one send per task, whichever of its boxes is on screen: the Crewmate tab's or
-  // the browser dock's, and a file read after one closed still lands in the draft.
-  const draft = useSyncExternalStore(onCrewDrafts, () => crewDraftOf(taskId));
-  const sending = useShellStore((s) => Boolean(s.sendingReplies[pageQueue(taskId)]));
-  const [refusal, setRefusal] = useState<string | null>(null);
-  const [focus, setFocus] = useState(false);
-  const field = useRef<HTMLTextAreaElement | null>(null);
-  const text = draft.trim();
   // The notes on the task's running page wait here when no card is beside it, and leave with
   // the line (docs/task-browser.md, "Pointing at a page").
   const pageNotes = pageQueue(taskId);
+  // One draft, one send and one refusal per task under that key, whichever of its boxes is on
+  // screen: the Crewmate tab's or the browser dock's, and a file read after one closed still
+  // lands in the draft.
+  const draft = useShellStore((s) => s.replyDrafts[pageNotes] ?? "");
+  const sending = useShellStore((s) => Boolean(s.sendingReplies[pageNotes]));
+  const refusal = useShellStore((s) => s.replyErrors[pageNotes]);
+  const setRefusal = (why: string) =>
+    useShellStore.setState((s) => ({ replyErrors: { ...s.replyErrors, [pageNotes]: why } }));
+  const [focus, setFocus] = useState(false);
+  const field = useRef<HTMLTextAreaElement | null>(null);
+  const text = draft.trim();
   const notes = useShellStore((s) => s.replyNotes[pageNotes] ?? NO_NOTES);
   const writing = useShellStore((s) =>
     s.annotationPick?.cardId === pageNotes ? s.annotationPick.note : undefined,
@@ -279,20 +266,17 @@ function Composer({
   const pastes = useShellStore((s) => s.replyPastes[pageNotes] ?? NO_PASTES);
   const images = useShellStore((s) => s.replyImages[pageNotes] ?? NO_IMAGES);
   const notice = useShellStore((s) => s.replyNotices[pageNotes]);
-  const change = (value: string) => {
-    keepCrewDraft(taskId, value);
-    setRefusal(null);
-  };
+  const change = (value: string) => useShellStore.getState().setReplyDraft(pageNotes, value);
   const takesFiles = useCrewmateFilesHome();
   const destination = useMemo(
     () =>
       takesFiles
         ? crewmateDestination(pageNotes, () => field.current, {
-            read: () => crewDraftOf(taskId),
-            write: (value) => keepCrewDraft(taskId, value),
+            read: () => useShellStore.getState().replyDrafts[pageNotes] ?? "",
+            write: (value) => useShellStore.getState().setReplyDraft(pageNotes, value),
           })
         : undefined,
-    [pageNotes, taskId, takesFiles],
+    [pageNotes, takesFiles],
   );
   const files = useFileIntake(destination);
   const drop = useFileDrop(files);
@@ -326,8 +310,12 @@ function Composer({
       held.showReplyNotice(pageNotes, holdNotice);
       return;
     }
-    setRefusal(null);
-    useShellStore.setState((s) => ({ sendingReplies: { ...s.sendingReplies, [pageNotes]: true } }));
+    useShellStore.setState((s) => ({
+      sendingReplies: { ...s.sendingReplies, [pageNotes]: true },
+      replyErrors: Object.fromEntries(
+        Object.entries(s.replyErrors).filter(([key]) => key !== pageNotes),
+      ),
+    }));
     try {
       // Each marked picture of the page rides the line as one picture, drawn as it was marked,
       // after the pictures given to the box.
@@ -378,8 +366,9 @@ function Composer({
           forgetMarked(pageNotes, []);
         }
       } else setRefusal(result.text);
-    } catch {
-      setRefusal(m.cardCrewmateSendFailed());
+    } catch (caught) {
+      // The home's own reason, such as an update it needs, says more than a general failure.
+      setRefusal((caught instanceof Error && caught.message) || m.cardCrewmateSendFailed());
     } finally {
       useShellStore.setState((s) => {
         const { [pageNotes]: _sent, ...rest } = s.sendingReplies;

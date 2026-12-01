@@ -228,7 +228,17 @@ export class CardActions {
     // A note its closed task kept has no crewmate left to answer: the
     // Firstmate takes the reply, as it does on its own card.
     const feedback = isFeedbackRequest(typed);
-    const toFirstmate = this.replyToFirstmate(card, typed, pressed?.closesTask === true);
+    const toFirstmate =
+      feedback ||
+      pressed?.closesTask === true ||
+      cardAnswerer(card) === "firstmate" ||
+      (closedTask !== undefined && TaskService.isClosed(closedTask));
+    // Files a task's computer cannot take refuse the reply before its thread records it.
+    const cannotCross =
+      files?.length && !toFirstmate && card.taskId
+        ? this.core.steer.filesRefusal(card.taskId)
+        : undefined;
+    if (cannotCross) throw cannotCross;
     const messageFiles: MessageFile[] = [];
     const attached = withPastedFiles(
       "",
@@ -299,7 +309,7 @@ export class CardActions {
         type: "firstmate_note",
         text: askedUnderCardLine(crewmate, card.title),
       });
-      const reply = (given: string): TypedWake => ({
+      const reply = (given?: string): TypedWake => ({
         facts: {
           kind: "thread-reply",
           card: {
@@ -318,24 +328,29 @@ export class CardActions {
           ...(given ? { files: given } : {}),
         },
       });
-      const steer = this.core.steer;
-      const send = (given: string) =>
-        steer.steerCrewmate(taskId, reply(given), "captain", {
-          via: "thread",
-          cardId: id,
-          images: hasImages ? images : undefined,
-          attachments: kept,
-        });
-      void (
-        attached ? steer.crewmateFiles(taskId, attached, messageFiles).then(send) : send("")
-      ).catch((caught: unknown) => {
-        const message = caught instanceof Error ? caught.message : String(caught);
+      const failed = (message: string) =>
         this.core.options.broadcastEvent({
           type: "firstmate_note",
           text: `Could not deliver the reply on "${card.title}": ${message}`,
           taskId,
         });
-      });
+      void this.core.steer
+        .steerReplyWithFiles(
+          taskId,
+          reply,
+          attached,
+          messageFiles,
+          {
+            via: "thread",
+            cardId: id,
+            images: hasImages ? images : undefined,
+            attachments: kept,
+          },
+          failed,
+        )
+        .catch((caught: unknown) =>
+          failed(caught instanceof Error ? caught.message : String(caught)),
+        );
     }
     return this.core.cards.thread(id);
   }
