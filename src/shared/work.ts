@@ -347,11 +347,16 @@ export const placedEventSchema = z.union([
      */
     z.object({ type: z.literal("context_compacted") }),
     z.object({ type: z.literal("request_started") }),
-    /** `entry` names the record entry that holds the input; a home before it reads none. */
+    /**
+     * `entry` names the record entry that holds the input and `order` the order id the home gave
+     * the prompt or steer, so the read goes to that send and never another with the same words;
+     * a home before them reads neither.
+     */
     z.object({
       type: z.literal("input_read"),
       textSha256: z.string(),
       entry: z.string().optional(),
+      order: z.string().optional(),
     }),
     z.object({ type: z.literal("continuation_started") }),
     z.object({

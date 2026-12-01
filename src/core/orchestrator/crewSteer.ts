@@ -973,18 +973,20 @@ export class CrewSteer {
 
   /**
    * The session read an input: the one handed with the order its read names, or, from a session
-   * that names none, the oldest handed with those words. Only then does the record note its rows
+   * that names none, the one input handed with those words; with two such, the read claims
+   * neither, since words alone cannot say which send it took. Only then does the record note its rows
    * as carried, by the entry of the session's record that holds it, so an attempt the session
    * refused or left undelivered, or a row still waiting, claims no input. A model request
    * beginning confirms no input: it can start before one is taken, or for one later refused.
    */
   readInput(task: TaskRuntime, event: SessionEvent): void {
     if (event.type !== "input_read") return;
-    const input = task.handedInputs?.find(
+    const candidates = (task.handedInputs ?? []).filter(
       (given) =>
         !given.read &&
         (event.order !== undefined ? given.order === event.order : given.sha === event.textSha256),
     );
+    const input = candidates.length === 1 ? candidates[0] : undefined;
     if (!input) return;
     const note = inputNote(input.text, event.entry);
     // A steer recorded only once its session took it holds no event yet: noted then (`noteRead`).

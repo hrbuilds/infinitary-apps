@@ -992,6 +992,26 @@ export function describeSessionContract(harness: SessionContractHarness): void {
           expect(session.isStreaming()).toBe(false);
         });
 
+        // A home ties each read to the send it gave, by order, even across the link to a computer
+        // that runs work, so two sends of the same words never trade pictures.
+        it("names the order and saved entry of each prompt and steer it reads", async () => {
+          const gate = gated();
+          world.answer({ tool: CONTRACT_TOOL, answer: "left" });
+          const session = await open(crewmateOn(world, { tools: [gate.tool] }));
+          const events = recorder(session);
+          const prompting = session.prompt(QUESTION, undefined, "order-prompt");
+          await gate.entered;
+          await session.steer("Mind the right side too.", undefined, "order-steer");
+          await world.holds(session, "Mind the right side too.");
+          gate.open();
+          await prompting;
+          const reads = events.flatMap((event) => (event.type === "input_read" ? [event] : []));
+          expect(reads.map((read) => read.order)).toEqual(["order-prompt", "order-steer"]);
+          const entries = reads.map((read) => read.entry);
+          expect(entries.every((entry) => typeof entry === "string")).toBe(true);
+          expect(new Set(entries).size).toBe(2);
+        });
+
         it("gives back a steer no turn took in, once", async () => {
           world.answer({ text: "left" });
           const session = await open(crewmateOn(world));

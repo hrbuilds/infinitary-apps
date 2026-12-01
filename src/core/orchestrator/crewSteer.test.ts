@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileSizeWords } from "@shared/attachments";
+import { placedEventSchema } from "@shared/work";
 import { describe, expect, it, vi } from "vitest";
 import {
   endTurn,
@@ -621,12 +622,22 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     const [first, second] = h.crewmate.steer.mock.calls;
     expect(String(first?.[0])).toBe(String(second?.[0]));
     const told = String(second?.[0]);
-    h.crewmate.emit({
-      type: "input_read",
-      textSha256: sha256(told),
-      entry: "id:u21",
-      order: String(second?.[2]),
-    });
+    // A read with no order cannot say which of the two it took, so it claims neither.
+    h.crewmate.emit({ type: "input_read", textSha256: sha256(told), entry: "id:u20" });
+    expect(prompts(h, h.taskId)).toEqual([[], []]);
+    // The read as a computer that runs work sends it home, through the link's own shape.
+    const read = placedEventSchema.parse(
+      JSON.parse(
+        JSON.stringify({
+          type: "input_read",
+          textSha256: sha256(told),
+          entry: "id:u21",
+          order: String(second?.[2]),
+        }),
+      ),
+    );
+    if (read.type !== "input_read") throw new Error("not a read");
+    h.crewmate.emit(read);
     expect(prompts(h, h.taskId)).toEqual([[], [inputNote(told, "id:u21")]]);
   });
 
