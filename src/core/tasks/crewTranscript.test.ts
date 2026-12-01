@@ -564,7 +564,7 @@ describe("the Crewmate tab's transcript", () => {
           authority: "instruction",
           revision: 1,
           updatedAt: T0,
-          text: `When asked, ${later}.`,
+          text: `When asked, ${later}. Cite a captain's message by its opening, "${opening}".`,
         } as KnowledgeDirectionRow,
       ]) ?? "";
     expect(directions).toContain(later);
@@ -625,18 +625,27 @@ describe("the Crewmate tab's transcript", () => {
 
     // A first prompt the brief shares with a captain's line and its files, the later steer not
     // yet sent: the line reads as the captain's, and the steer is not read as sent.
+    const recorded = rendered.slice(0, filesAt) + rendered.slice(filesAt + 1 + files.length);
     tasks.turns.recordSteer("t1", {
       ...steered,
       // As CrewSteer records it: the files block left out where it stood.
-      text: rendered.slice(0, filesAt) + rendered.slice(filesAt + 1 + files.length),
+      text: recorded,
       filesAt,
       words: replyWordsSpan(line),
       actor: "captain",
       outcome: "recorded-held",
       via: "crewmate-tab",
     });
+    // A first prompt sent before receipts kept lengths, and before that line was recorded, whose
+    // context quotes the line's own words: the brief reads whole, and the line is not read as sent.
+    const quoted = `${brief}\n\n${directions}\n\nAs quoted: ${recorded}`;
+    let lines = read([claude.prompt(-5, quoted)]);
+    expect(ofKind(lines, "brief").map(({ text }) => text)).toEqual([redactObserveText(quoted)]);
+    expect(ofKind(lines, "sent").map(({ from, text, queued }) => ({ from, text, queued }))).toEqual(
+      [{ from: "captain", text: TYPED, queued: true }],
+    );
     tasks.notePromptContext("t1", [row], `${brief}\n\n${rendered}\n\n${directions}`, context);
-    const lines = read([claude.prompt(1, `${brief}\n\n${rendered}\n\n${directions}`)]);
+    lines = read([claude.prompt(1, `${brief}\n\n${rendered}\n\n${directions}`)]);
     expect(ofKind(lines, "brief").map(({ text }) => text)).toEqual([
       redactObserveText(`${brief}\n\n${directions}`),
     ]);

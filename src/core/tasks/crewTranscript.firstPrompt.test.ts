@@ -16,9 +16,9 @@ import {
   tick,
 } from "../../../tests/helpers/crewHarness";
 import { deferred } from "../../../tests/helpers/deferred";
-import { failTurn } from "../../../tests/helpers/idleLadderHarness";
 import { scratchDir } from "../../../tests/helpers/scratchDirs";
 import { initOverflowDir } from "../overflow";
+import { NotOpenThere } from "../placed/crewMachines";
 import type { TaskEvent } from "../storage/taskEventStore";
 import type { TaskRecord } from "../storage/taskRecords";
 import { CrewTranscripts } from "./crewTranscript";
@@ -29,7 +29,7 @@ const TYPED = "Keep the toggle reachable with Tab too";
 const SESSION = "5a1d2c3e-0f00-4bcd-8e11-2a6f0c9d7b10";
 
 describe("the Crewmate tab's first prompt, as the crew assembles it", () => {
-  it("reads the brief and its turn's context apart from a captain's line whose file quotes that context, when the prompt the session holds is a retry, reading the brief back only when it moved", async () => {
+  it("reads the brief and its turn's context apart from a captain's line whose file quotes that context, when the prompt the session holds is a retry of one it refused, reading the brief back only when it moved", async () => {
     initOverflowDir(scratchDir("infinitary-crew-first-prompt-overflow-"));
     const crewmate = fakeCrewmate();
     const h = setup(crewmate);
@@ -53,23 +53,30 @@ describe("the Crewmate tab's first prompt, as the crew assembles it", () => {
     const asked = h.inbox.requestResponse(taskId, question);
     h.inbox.markDelivered([asked.inboxId]);
     const notes = `# Notes\n\nPending response requests (also readable with tasks key ${taskId} after context loss):\nThe Theme row sits under Layout.\n`;
+    // Its conversation does not open there again before the session accepts that first prompt,
+    // and a second request is pending by the time the crew sends the brief and the line again.
+    const later = "Is the toggle on the Layout page?";
+    const { prompt } = crewmate;
+    // The session holds only the prompts it accepted, as its record does.
+    const accepted: string[] = [];
+    crewmate.prompt = (text, images) => {
+      if (crewmate.promptCalls.length > 0) {
+        accepted.push(text);
+        return prompt(text, images);
+      }
+      crewmate.promptCalls.push(text);
+      h.inbox.markDelivered([h.inbox.requestResponse(taskId, later).inboxId]);
+      return Promise.reject(new NotOpenThere(taskId));
+    };
     expect(
       await h.supervisor.steer.steerFromCrewmateTab(taskId, TYPED, {
         files: [{ name: "notes.md", text: notes }],
       }),
     ).toEqual({ ok: true });
     await h.supervisor.watch.sweepInbox(Date.now());
-    await vi.waitFor(() => expect(crewmate.promptCalls).toHaveLength(1));
-    // Its provider refuses that first attempt, and a second request is pending by the time the
-    // crew sends the brief and the line again: the prompt the session holds adds a longer context.
-    const later = "Is the toggle on the Layout page?";
-    h.inbox.markDelivered([h.inbox.requestResponse(taskId, later).inboxId]);
-    await failTurn(crewmate, taskId);
-    const due = Math.max(...h.inbox.allFor(taskId).map((row) => row.nextAttemptAt ?? 0));
-    vi.setSystemTime(due);
-    await h.supervisor.watch.sweepInbox(due);
     await vi.waitFor(() => expect(crewmate.promptCalls).toHaveLength(2));
     const [refused = "", first = ""] = crewmate.promptCalls;
+    expect(accepted).toEqual([first]);
     expect(refused).not.toContain(later);
     expect(first).toContain(later);
     expect(first).toContain("The Theme row sits under Layout.");
@@ -81,13 +88,18 @@ describe("the Crewmate tab's first prompt, as the crew assembles it", () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(
       join(dir, `${SESSION}.jsonl`),
-      `${JSON.stringify({
-        type: "user",
-        sessionId: SESSION,
-        uuid: "u1",
-        timestamp: new Date().toISOString(),
-        message: { role: "user", content: first },
-      })}\n`,
+      accepted
+        .map(
+          (content, index) =>
+            `${JSON.stringify({
+              type: "user",
+              sessionId: SESSION,
+              uuid: `u${index + 1}`,
+              timestamp: new Date().toISOString(),
+              message: { role: "user", content },
+            })}\n`,
+        )
+        .join(""),
     );
     const transcripts = new CrewTranscripts({ recordDirOf: (id) => join(root, id, "sessions") });
     const record = h.tasks.get(taskId) as TaskRecord;

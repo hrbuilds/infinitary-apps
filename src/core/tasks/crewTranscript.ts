@@ -408,23 +408,21 @@ function sentLines(
     // that rode with it follow it, and the context its turn added follows them, as long as the
     // receipt kept for this very prompt says: only the messages between are matched as steers, and
     // the context reads with the brief. A prompt the receipt kept no length for - one sent before
-    // receipts kept it - reads as the brief up to the first captain's message after it, whole when
-    // none rode with it, and from there only the captain's lines are matched: those carry files,
-    // and the context after them can repeat a later first-mate message's words.
+    // receipts kept it - has no known boundary: it reads as the brief whole unless a captain's
+    // message, which alone carries files, was recorded by then and so may have ridden with it;
+    // then the brief ends where a captain's message first opens after it. Nothing past that is
+    // shown or claimed as delivered: each steer reads as its own line where its record places it.
     const start = text.indexOf(brief.text);
     if (start >= 0) {
       const end = start + brief.text.length;
       const length = brief.contexts[promptDigest(text)];
       if (typeof length !== "number") {
-        const cuts = CAPTAIN_MESSAGE_OPENINGS.map((opening) => text.indexOf(opening, end));
-        const cut = Math.min(...cuts.filter((at) => at >= 0));
-        const lane = Number.isFinite(cut) ? text.slice(cut) : "";
-        const shown = redactObserveText(lane ? text.slice(0, cut) : text).trim();
-        const captain = steers.filter((steer) => steer.actor === "captain");
-        return [
-          ...(shown ? [{ kind: "brief" as const, id, at, text: bounded(shown) }] : []),
-          ...(lane ? sentLines(`${id}#sent`, at, lane, captain, delivered) : []),
-        ];
+        const rode = steers.some((steer) => steer.actor === "captain" && steer.at <= at);
+        const cuts = (rode ? CAPTAIN_MESSAGE_OPENINGS : [])
+          .map((opening) => text.indexOf(opening, end))
+          .filter((cut) => cut >= 0);
+        const shown = redactObserveText(text.slice(0, Math.min(text.length, ...cuts))).trim();
+        return shown ? [{ kind: "brief", id, at, text: bounded(shown) }] : [];
       }
       const context = Math.max(end, text.length - length);
       const lane = text.slice(end, context);
