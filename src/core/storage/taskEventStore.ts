@@ -406,19 +406,19 @@ export class TaskEventStore {
 
   /**
    * A brief's receipt keeps, per prompt that served it (by `promptDigest`), how long the context
-   * that prompt's turn added after the lane's messages was: the transcript reads the split of the
-   * prompt the session actually holds, whichever attempt that was. A receipt kept before this map
-   * existed takes it on its first such prompt.
+   * that prompt's turn added after the lane's messages was and which lane rows it carried: the
+   * transcript reads the split of the prompt the session actually holds, whichever attempt that
+   * was, and matches only those rows' steers in it.
    */
-  setBriefContext(eventId: number, prompt: string, length: number): void {
+  setBriefContext(eventId: number, prompt: string, length: number, rows: readonly number[]): void {
     this.db
       .prepare(
         // i18n-exempt: SQL, never shown to a person
         `UPDATE task_events SET data_json = json_set(coalesce(data_json, '{}'), '$.contexts',
-           json(json_insert(coalesce(json_extract(data_json, '$.contexts'), '{}'), '$."' || ? || '"', ?)))
+           json(json_insert(coalesce(json_extract(data_json, '$.contexts'), '{}'), '$."' || ? || '"', json(?))))
          WHERE id = ? AND kind = 'briefed' AND (data_json IS NULL OR json_valid(data_json))`,
       )
-      .run(prompt, length, eventId);
+      .run(prompt, JSON.stringify({ length, rows }), eventId);
   }
 
   /** A response request a message asked of the task its `ask` event names. */

@@ -248,8 +248,9 @@ export class CrewLiveText {
 type SessionEntries = { file: string; entries: readonly JsonRecord[] };
 
 /**
- * The brief a first prompt served, whole, and how long the context each prompt that served it
- * added after the lane's messages was, by `promptDigest` (`TaskService.notePromptContext`).
+ * The brief a first prompt served, whole, and for each prompt that served it, by `promptDigest`,
+ * how long the context it added after the lane's messages was and which lane rows it carried
+ * (`TaskService.notePromptContext`).
  */
 type ServedBrief = { text: string; contexts: Readonly<Record<string, unknown>> };
 
@@ -405,25 +406,24 @@ function sentLines(
 ): CrewLine[] {
   if (brief) {
     // The brief the receipt served, whole, ends where it ends in the prompt. The lane's messages
-    // that rode with it follow it, and the context its turn added follows them, as long as the
-    // receipt kept for this very prompt says: only the messages between are matched as steers, and
-    // the context reads with the brief. A prompt the receipt kept no length for - one sent before
-    // receipts kept it - has no known boundary: it reads as the brief whole unless a captain's
-    // message, which alone carries files, was recorded by then and so may have ridden with it;
-    // then the brief ends where a captain's message first opens after it. Nothing past that is
-    // shown or claimed as delivered: each steer reads as its own line where its record places it.
+    // that rode with it follow it, and the context its turn added follows them, as the receipt kept
+    // for this very prompt says: only the steers of the rows it carried are matched between, and
+    // the context reads with the brief. A prompt the receipt kept nothing for - one sent before
+    // receipts kept it - has no known boundary: it reads whole only when no captain's message, the
+    // one kind that carries files, opens after the brief, else as the served brief alone. Its
+    // steers read as their own lines where their records place them, none claimed as delivered.
     const start = text.indexOf(brief.text);
     if (start >= 0) {
       const end = start + brief.text.length;
-      const length = brief.contexts[promptDigest(text)];
-      if (typeof length !== "number") {
-        const rode = steers.some((steer) => steer.actor === "captain" && steer.at <= at);
-        const cuts = (rode ? CAPTAIN_MESSAGE_OPENINGS : [])
-          .map((opening) => text.indexOf(opening, end))
-          .filter((cut) => cut >= 0);
-        const shown = redactObserveText(text.slice(0, Math.min(text.length, ...cuts))).trim();
+      const kept = brief.contexts[promptDigest(text)];
+      const length = (kept as { length?: unknown } | undefined)?.length;
+      const rows = (kept as { rows?: unknown } | undefined)?.rows;
+      if (typeof length !== "number" || !Array.isArray(rows)) {
+        const opens = CAPTAIN_MESSAGE_OPENINGS.some((opening) => text.includes(opening, end));
+        const shown = redactObserveText(opens ? text.slice(0, end) : text).trim();
         return shown ? [{ kind: "brief", id, at, text: bounded(shown) }] : [];
       }
+      const carried = steers.filter((steer) => rows.includes(steer.data?.inboxId));
       const context = Math.max(end, text.length - length);
       const lane = text.slice(end, context);
       const shown = redactObserveText(
@@ -433,7 +433,7 @@ function sentLines(
       ).trim();
       return [
         ...(shown ? [{ kind: "brief" as const, id, at, text: bounded(shown) }] : []),
-        ...(lane.trim() ? sentLines(`${id}#sent`, at, lane, steers, delivered) : []),
+        ...(lane.trim() ? sentLines(`${id}#sent`, at, lane, carried, delivered) : []),
       ];
     }
   }

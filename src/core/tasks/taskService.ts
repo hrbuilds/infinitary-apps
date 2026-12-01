@@ -941,8 +941,9 @@ export class TaskService {
   /**
    * A prompt that serves the brief - one whose rows include the brief's own lane row: how long what
    * its turn added after the lane's messages is - directions, pending requests, a review
-   * assignment - kept on the receipt under that prompt's digest, so the Crewmate transcript reads
-   * that context with the brief, never as a message, and an attempt the session refused before it
+   * assignment - and the lane rows it carried, kept on the receipt under that prompt's digest, so
+   * the Crewmate transcript reads that context with the brief, never as a message, matches only
+   * those rows' steers in it, and an attempt the session refused before it
    * held it never speaks for the prompt it does hold. A receipt that names no row, kept before
    * receipts named it, takes no length: its transcript reads the first prompt file-safe instead.
    */
@@ -951,7 +952,7 @@ export class TaskService {
       const receipt = this.writer.events.latestOfKind(id, "briefed");
       const row = receipt?.data?.row;
       if (receipt && typeof row === "number" && rows.includes(row))
-        this.writer.events.setBriefContext(receipt.id, promptDigest(prompt), length);
+        this.writer.events.setBriefContext(receipt.id, promptDigest(prompt), length, rows);
     });
     run();
   }

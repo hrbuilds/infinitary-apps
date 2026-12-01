@@ -82,6 +82,14 @@ describe("the Crewmate tab's first prompt, as the crew assembles it", () => {
     expect(first).toContain("The Theme row sits under Layout.");
     expect(first.lastIndexOf(question)).toBeGreaterThan(first.indexOf(TYPED));
     expect(Object.keys(receipt()?.data?.contexts ?? {})).toHaveLength(2);
+    // Once that turn ends, the first mate sends the file's own words: they read only where sent.
+    const repeat = "The Theme row sits under Layout.";
+    crewmate.emit({ type: "turn_end", taskId });
+    crewmate.finishPrompt();
+    await tick();
+    await h.supervisor.steer.steerCrewmate(taskId, repeat, "firstmate", { via: "tool" });
+    await vi.waitFor(() => expect(accepted).toHaveLength(2));
+    expect(accepted[1]).toContain(repeat);
 
     const root = scratchDir("infinitary-crew-first-prompt-");
     const dir = join(root, taskId, "sessions");
@@ -117,14 +125,17 @@ describe("the Crewmate tab's first prompt, as the crew assembles it", () => {
     expect(brief[0]).toContain(
       `Pending response requests (also readable with tasks key ${record.key} after context loss):`,
     );
-    expect(of("sent").map(({ from, text }) => ({ from, text }))).toEqual([
+    const sent = of("sent");
+    expect(sent.map(({ from, text }) => ({ from, text }))).toEqual([
       { from: "captain", text: TYPED },
+      { from: "firstmate", text: repeat },
     ]);
-    expect(JSON.stringify(lines)).not.toContain("The Theme row sits under Layout.");
+    expect(sent[1]?.id).toMatch(/#u2$/);
+    expect(JSON.stringify(lines.filter((line) => line !== sent[1]))).not.toContain(repeat);
     expect(JSON.stringify(lines)).not.toContain("full text:");
 
-    // A first prompt its receipt kept no length for, as one sent before receipts kept them, reads
-    // the brief and the captain's line, and still no file.
+    // A first prompt its receipt kept nothing for, as one sent before receipts kept it, reads the
+    // brief and the captain's line, and still no file.
     const unkept = h.tasks
       .timeline(taskId)
       .map((event) =>
@@ -138,14 +149,18 @@ describe("the Crewmate tab's first prompt, as the crew assembles it", () => {
       false,
       (receipt) => h.tasks.servedBrief(receipt),
     ).lines;
-    expect(before.filter((line) => line.kind === "brief")).toHaveLength(1);
+    const unkeptBrief = before.flatMap((line) => (line.kind === "brief" ? [line.text] : []));
+    expect(unkeptBrief).toHaveLength(1);
+    expect(unkeptBrief[0]).not.toContain(repeat);
     expect(JSON.stringify(before)).toContain("add a Theme toggle to Settings");
     expect(
       before.flatMap((line) =>
         line.kind === "sent" ? [{ from: line.from, text: line.text }] : [],
       ),
-    ).toEqual([{ from: "captain", text: TYPED }]);
-    expect(JSON.stringify(before)).not.toContain("The Theme row sits under Layout.");
+    ).toEqual([
+      { from: "captain", text: TYPED },
+      { from: "firstmate", text: repeat },
+    ]);
     expect(JSON.stringify(before)).not.toContain("full text:");
 
     // A read of a transcript that did not move reads no brief back.
