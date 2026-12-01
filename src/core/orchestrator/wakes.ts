@@ -540,6 +540,11 @@ export function mapGuidance(facts: WakeFacts, map: (inner: WakeFacts) => WakeFac
   return map(facts);
 }
 
+/** Where a captain's reply carries its files while they cross, as it reads if they never arrive. */
+export const CAPTAIN_FILES_MISSING =
+  // i18n-exempt: served to the crewmate and quoted to the first mate, never shown to a person
+  "The captain sent text files with this message, but they did not arrive on this computer. If you need them, say so in your report.";
+
 /** What stands in for the captain's text files where a lane row is quoted outside its lane. */
 // i18n-exempt: served to the first mate and kept in an English-only timeline note
 export const FILES_LEFT_OUT =
@@ -555,7 +560,13 @@ export function withoutFiles(row: InboxRow): InboxRow {
   return {
     ...row,
     facts: mapGuidance(row.facts, (inner) => {
-      if ((inner.kind === "crewmate-tab-line" || inner.kind === "thread-reply") && inner.files)
+      // A reply whose files never crossed holds only the line saying so, which stays: the quote
+      // never claims a copy the crewmate does not have.
+      if (
+        (inner.kind === "crewmate-tab-line" || inner.kind === "thread-reply") &&
+        inner.files &&
+        inner.files !== CAPTAIN_FILES_MISSING
+      )
         return { ...inner, files: FILES_LEFT_OUT };
       if (inner.kind === "card-choice" && inner.choice.carried?.files)
         return {

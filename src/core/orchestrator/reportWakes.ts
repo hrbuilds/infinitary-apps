@@ -158,6 +158,8 @@ export const RESPONSE_MISSING_OPENING = "[fm-op] Missing crewmate response: ";
 export const PENDING_RESPONSES_OPENING =
   "\n\nPending response requests (also readable with tasks key ";
 export const PENDING_RESPONSES_END = "\nEnd pending response requests.";
+// i18n-exempt: served to a crewmate's turn, never shown to a person
+export const ASSIGNMENT_HEAD = "\n\nCurrent review assignment (supersedes earlier heads):\n";
 
 /** A crewmate's card on the captain's screen, as a report wake names it. */
 export type WakeCard = { id: string; word: string; title: string };

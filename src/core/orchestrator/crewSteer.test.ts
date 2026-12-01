@@ -36,7 +36,7 @@ import { HANDOVER_IN_DIR_NAME, handoverFileName, keepHandoverFiles } from "../ta
 import { seedTask } from "../tasks/seedTask";
 import { TaskService } from "../tasks/taskService";
 import { BACKLOG_STEER_LINE } from "./crewTurns";
-import { FILES_LEFT_OUT, GUIDANCE_MARK_WORDS, renderWake } from "./wakes";
+import { CAPTAIN_FILES_MISSING, FILES_LEFT_OUT, GUIDANCE_MARK_WORDS, renderWake } from "./wakes";
 
 fakeCrewTimersEachTest();
 
@@ -547,7 +547,7 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     ]);
   });
 
-  // INF-8057's fourth review of INF-7874 part 2: a captain line steered into the turn ahead of an
+  // A captain line steered into the turn ahead of an
   // older one waiting out its retry would carry a newer guidance mark the crewmate could declare
   // before reading the older line; the lane is read in the order it was written.
   it("keeps a newer guidance mark behind an older one waiting out its retry, and steers both in order", async () => {
@@ -575,7 +575,7 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     expect(told.indexOf("Merge it")).toBeLessThan(told.indexOf(`${GUIDANCE_MARK_WORDS} 2 `));
   });
 
-  // INF-8057's fifth review of INF-7874 part 2: the first mate's steer on the captain's turn wraps
+  // The first mate's steer on the captain's turn wraps
   // its mark in a tracked answer's request or cancellation, and a sweep's claim on a retry is not
   // the conversation taking it. A newer mark waits until the older one is taken, and the kept
   // merge stays held for both meanwhile.
@@ -628,7 +628,7 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     expect(guidance()).toMatchObject({ latest: 2, declared: 0 });
   });
 
-  // INF-8057's fifth review of INF-7874 part 2: the captain's marked guidance the lane sets aside
+  // The captain's marked guidance the lane sets aside
   // ends the kept merge approval it would have held, so no later mark can stand for it.
   it("ends the kept merge approval when the captain's marked guidance is set aside", async () => {
     const h = await running();
@@ -642,7 +642,7 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     expect(h.tasks.get(h.taskId)?.delivery?.mergeAuthorization?.status).toBe("revoked");
   });
 
-  // INF-8057's sixth and seventh reviews of INF-7874 part 2: a line with a file that never reaches
+  // A line with a file that never reaches
   // its crewmate is quoted on the task's record, and to the first mate once set aside, with the
   // captain's words and that a file rode them, never the file's start or where its full copy is.
   it("quotes a line with a file outside its lane without the file's text or path", async () => {
@@ -684,7 +684,7 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     );
   });
 
-  // INF-8057's review of INF-7874 part 2: a file given in the Crewmate tab's box or a card reply
+  // A file given in the Crewmate tab's box or a card reply
   // reaches a crewmate on a computer that runs work whole, through that computer's own receiving
   // door (`PlacedTasks.sourceFile`, here in a scratch folder), before the crewmate reads it.
   describe("a captain's text file for a task on a work computer", () => {
@@ -844,6 +844,50 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
       expect(told.indexOf("Like this")).toBeLessThan(told.indexOf(`full text: ${h.there}]`));
       expect(told.indexOf(`full text: ${h.there}]`)).toBeLessThan(told.indexOf("Merge it"));
       expect(told).not.toContain("did not arrive");
+    });
+
+    it("quotes a reply whose file never crossed as never arrived, outside its lane", async () => {
+      const h = await placed();
+      const cardId = h.supervisor.cards.emitCrewmateCard(
+        h.taskId,
+        {
+          id: "theme-lost",
+          title: "Where should the Theme row go?",
+          body: "<p>Say.</p>",
+          actions: [],
+        },
+        "Count presses",
+        "Scripted model",
+        undefined,
+        false,
+      );
+      h.crewmate.steer.mockRejectedValue(new Error("The turn did not take the steer."));
+      h.takes();
+      h.breakLink();
+      h.supervisor.cardActions.replyToCard(
+        cardId,
+        "Under Layout",
+        undefined,
+        undefined,
+        undefined,
+        [{ name: "notes.md", text: notes }],
+      );
+      await vi.waitFor(() => expect(h.supervisor.steer.handingOver(h.taskId)).toBe(false));
+      const rows = h.inbox.allFor(h.taskId);
+      expect(renderWake(rows[0] ?? "")).toContain(CAPTAIN_FILES_MISSING);
+
+      h.supervisor.watch.recordUndeliveredGuidance(
+        h.taskId,
+        "Theme toggle",
+        "the task closed first",
+        rows,
+      );
+      const note = h.tasks
+        .timeline(h.taskId)
+        .find((event) => event.text.includes("never delivered"));
+      expect(note?.text).toContain("Under Layout");
+      expect(note?.text).toContain(CAPTAIN_FILES_MISSING);
+      expect(note?.text).not.toContain(FILES_LEFT_OUT);
     });
 
     it("puts a reply's arrived files only in its files, never in words that match their notice", async () => {

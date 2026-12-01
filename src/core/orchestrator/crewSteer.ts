@@ -32,6 +32,7 @@ import {
 import { describeStatus } from "./settleService";
 import { toldInCrewmateTabLine } from "./threadWords";
 import {
+  CAPTAIN_FILES_MISSING,
   mapGuidance,
   renderWake,
   replyWordsSpan,
@@ -1192,11 +1193,6 @@ export class CrewSteer {
     }
   }
 }
-
-/** Where a captain's reply carries its files while they cross, as it reads if they never arrive. */
-const CAPTAIN_FILES_MISSING =
-  // i18n-exempt: served to the crewmate, never shown to a person
-  "The captain sent text files with this message, but they did not arrive on this computer. If you need them, say so in your report.";
 
 /**
  * The line a hand-over's message is read after while its files cross, as it

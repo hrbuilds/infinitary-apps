@@ -68,9 +68,11 @@ It reads three things and stores nothing:
 The transcript's lines (`CrewLine`, `src/shared/crewTranscript.ts`):
 
 - The brief, the session's first prompt, folded to one line that opens to the whole brief.
-  A first prompt that also carries a steer - one recorded while a stop put the brief back on the lane - reads as the brief up to where the brief's `briefed` receipt ends in it (`briefEndIn`), with what the turn added after it, such as the project's directions, until the first steer's words or captain's message (`CAPTAIN_MESSAGE_OPENINGS`); each steer it carries then reads as its own line, so a captain's line keeps its sender and its files stay out of view.
-  Nothing inside the brief is read as a steer, even words a later steer repeats.
-  A first prompt with no receipt, from before receipts were kept, ends its brief at the first such opening or matched steer instead.
+  The brief is the one its `briefed` receipt served, whole, each report it references read back (`TaskService.servedBrief`), and it ends where that text ends in the prompt.
+  A first prompt that also carries a steer - one recorded while a stop put the brief back on the lane - holds the lane's messages right after the brief and what the turn adds after them: its directions, pending requests and review assignment, each found by its fixed opening.
+  Only the messages between are matched as steers, each reading as its own line, so a captain's line keeps its sender and its files stay out of view; what the turn added reads with the brief.
+  Nothing inside the brief or the turn's added context is read as a steer, even words a later steer repeats.
+  A first prompt the served brief is not found in, such as one from before receipts were kept, ends its brief at the first captain's message opening (`CAPTAIN_MESSAGE_OPENINGS`) or matched steer instead.
 - The crewmate's own words, in the app's face.
 - Every call to a tool, in two lines: the tool's name, its target - a path in the working copy relative to it, a command, a page - and the line the crewmate wrote with the call, then what it answered, folded to its first line and a count a press opens.
   A task command such as `infinitary-browser-axi` names only what it was asked to do (`infinitary-browser-axi fill`, `taskCommandShown`), never its other words, which may hold what a crewmate typed into a page (`docs/axi-commands.md`).

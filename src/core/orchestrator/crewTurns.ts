@@ -46,7 +46,7 @@ import { closingWords } from "./readerData";
 import { implausibleReport } from "./reportPlausibility";
 import { sortReport } from "./reportSort";
 import { ReportSorting, relayRecovery } from "./reportSorting";
-import { PENDING_RESPONSES_END, PENDING_RESPONSES_OPENING } from "./reportWakes";
+import { ASSIGNMENT_HEAD, PENDING_RESPONSES_END, PENDING_RESPONSES_OPENING } from "./reportWakes";
 import { installText, ModelWaitError, NotAcceptedError, OpenedNothingError } from "./taskMoves";
 import { batchWakeKind, keptReportNote, laneTurnText, type TypedWake, wakeTakenBy } from "./wakes";
 
@@ -288,8 +288,7 @@ export class CrewTurns {
       if (pendingResponses.length)
         served += `${PENDING_RESPONSES_OPENING}${task.key || task.id} after context loss):\n${capWithOverflow(pendingResponses.map((request) => `${request.id}: ${request.body}`).join("\n\n"), "pending-responses")}${PENDING_RESPONSES_END}`;
       const assignment = await this.core.refreshReview(task);
-      if (assignment)
-        served += `\n\nCurrent review assignment (supersedes earlier heads):\n${assignment}`;
+      if (assignment) served += `${ASSIGNMENT_HEAD}${assignment}`;
       // This computer is being updated: the turn never reaches its model,
       // and its rows go again once the update is over (`saveForUpdate`).
       if (this.core.updates.heldForUpdate(task.id)) {

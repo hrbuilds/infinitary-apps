@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { briefText } from "../orchestrator/intentBrief";
-import { briefEndIn, compactBrief, expandBrief } from "./briefReceipt";
+import { compactBrief, expandBrief } from "./briefReceipt";
 
 /**
  * The receipt's references (`./briefReceipt.ts`): a report copied into a
@@ -41,15 +41,5 @@ describe("a brief receipt by reference", () => {
   it("reads a receipt stored whole, before references, as it was stored", () => {
     const whole = briefText(parts);
     expect(expandBrief(whole, null, () => "never asked")).toBe(whole);
-  });
-
-  // INF-8057's seventh review of INF-7874 part 2: the Crewmate transcript reads where the brief
-  // ends in a first prompt that carries more after it.
-  it("finds where the served brief ends in a prompt that carries more after it", () => {
-    const { text, refs } = compactBrief(parts);
-    const served = briefText(parts);
-    const prompt = `${served}\n\nThe captain typed this to you in your task's Crewmate tab.`;
-    expect(briefEndIn(prompt, text, { reports: refs })).toBe(served.length);
-    expect(briefEndIn("Another brief entirely.", text, { reports: refs })).toBeUndefined();
   });
 });

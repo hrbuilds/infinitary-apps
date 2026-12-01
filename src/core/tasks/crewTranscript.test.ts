@@ -1,13 +1,16 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { CrewLine } from "@shared/crewTranscript";
+import type { KnowledgeDirectionRow } from "@shared/knowledge";
 import { fenced } from "@shared/outsideData";
 import { describe, expect, it } from "vitest";
 import { freshDatabase } from "../../../tests/helpers/database";
 import { scratchDir } from "../../../tests/helpers/scratchDirs";
 import { encodeClaudeProjectDir } from "../claude/claudeTranscript";
+import { renderDirections } from "../knowledge/directions";
 import { redactObserveText } from "../observe/redact";
 import { createCrewmateTranscriptResolver } from "../observe/transcriptSource";
+import { briefText } from "../orchestrator/intentBrief";
 import { laneTurnText, renderWake, replyWordsSpan, type TypedWake } from "../orchestrator/wakes";
 import { EMIT_CARD_TOOL_NAME } from "../pi/cardTool";
 import { NOTE_PROGRESS_TOOL_NAME, REPORT_TOOL_NAME } from "../pi/crewmateTaskTools";
@@ -18,6 +21,7 @@ import type { TaskEvent } from "../storage/taskEventStore";
 import type { TaskRecord } from "../storage/taskRecords";
 import { seedProject } from "../workspace/seedProject";
 import { CREW_BLOCK_TOOLS, CrewLiveText, CrewTranscripts, diffOf } from "./crewTranscript";
+import { TaskProtocol } from "./taskProtocol";
 import { TaskService } from "./taskService";
 
 type Line = Record<string, unknown>;
@@ -289,7 +293,7 @@ describe("the Crewmate tab's transcript", () => {
     expect(transcripts.of(task(), [told, typed], false)).toBe(after);
   });
 
-  // INF-8057's review of INF-7874 part 2: the record leaves a captain line's files out of its
+  // The record leaves a captain line's files out of its
   // text, and the line still reads as the captain's where the prompt carried them in its middle.
   it("reads a captain's reply as theirs where the prompt carries the files its record left out", () => {
     const { dir, transcripts } = setup();
@@ -322,7 +326,7 @@ describe("the Crewmate tab's transcript", () => {
     ]);
   });
 
-  // INF-8057's third review of INF-7874 part 2: a prompt carrying a captain's files is read as
+  // A prompt carrying a captain's files is read as
   // the captain's line even where the record redacted their words, and two lines of files alone
   // are two lines, so neither prompt shows its files' text or path as the app's own line.
   it("reads a line of files alone and a redacted line with files as the captain's, one prompt each", () => {
@@ -366,7 +370,7 @@ describe("the Crewmate tab's transcript", () => {
     expect(sent[2]?.text).toContain("[redacted api key]");
   });
 
-  // INF-8057's fourth review of INF-7874 part 2: words from outside the captain's caption carries
+  // Words from outside the captain's caption carries
   // are noted in the record as `TaskTurns` writes it, and a captain's message with files is still
   // read as their line; one no steer names shows only the app's lead, never their files.
   it("reads a line with outside words and files as the captain's, and never shows an unmatched one's files", () => {
@@ -414,7 +418,7 @@ describe("the Crewmate tab's transcript", () => {
     db.close();
   });
 
-  // INF-8057's fifth review of INF-7874 part 2: a stop before the first turn puts the brief back
+  // A stop before the first turn puts the brief back
   // on the lane, and a Crewmate-tab line with files can then go out with it in one first prompt.
   // The brief keeps its own words, the line reads as the captain's, and the files stay hidden.
   it("reads a first prompt that carries the brief and a captain's line with files as both", () => {
@@ -459,7 +463,7 @@ describe("the Crewmate tab's transcript", () => {
     db.close();
   });
 
-  // INF-8057's sixth review of INF-7874 part 2: a first prompt whose captain's line no record
+  // A first prompt whose captain's line no record
   // matches - its caption redacted another way in the record, or an earlier line beside a matched
   // one - still ends its brief before that line, so the line's files never read as the brief.
   it("ends a first prompt's brief before a captain's line no record matches, and keeps its files out", () => {
@@ -523,61 +527,108 @@ describe("the Crewmate tab's transcript", () => {
     }
   });
 
-  // INF-8057's seventh review of INF-7874 part 2: the brief's receipt marks where the brief ends,
-  // so a brief that quotes a captain message's opening or the words of a later steer reads whole,
-  // as before, and only a message after it is matched as a steer.
-  it("reads the brief to its receipt's end, and matches steers only after it", () => {
-    const { dir, transcripts } = setup();
+  // The brief the receipt served is found whole, a report it copied included, and what the turn
+  // added after the lane's messages - its directions - is never read as a steer.
+  it("reads the brief its receipt served whole, and matches steers only between it and the turn's directions", () => {
     const opening = renderWake(typedLine("x")).split("\n")[0] ?? "";
     const later = "Run the meter test once more";
-    const brief = `${BRIEF}\nThe user's words, verbatim: "${opening}" and "${later}"`;
-    const directions = "Standing directions: keep the meter honest.";
-    const briefed: TaskEvent = {
-      id: 1,
-      taskId: "t1",
-      at: T0,
-      actor: "host",
-      kind: "briefed",
-      text: brief,
-      data: null,
-      ref: null,
-      feed: false,
-    };
+    const tail = "\n\nBuild on it.";
+    const db = freshDatabase();
+    seedProject(db, { id: "r1", name: "theme", path: WORKTREE, delivery: "direct-pr", addedAt: 1 });
+    const tasks = new TaskService({ db, repos: { get: () => undefined }, now: () => T0 });
+    tasks.create({ id: "plan", title: "Plan the meter", prompt: "p", repoId: "r1" });
+    // The report quotes the brief's own ending, and a captain message's opening.
+    const spec = `The agreed spec, quoting "${opening}".${"A clause kept word for word. ".repeat(20)}${tail}`;
+    tasks.turns.recordReport("plan", { text: spec });
+    const report = tasks.timeline("plan").findLast((event) => event.kind === "report");
+    tasks.create({ id: "t1", title: "Theme toggle", prompt: "p", repoId: "r1", status: "active" });
+    const parts = [
+      `${BRIEF}\nThe user's words, verbatim: "${opening}"\n\nIts report:\n`,
+      { taskId: "plan", eventId: report?.id ?? 0, text: spec },
+      tail,
+    ];
+    tasks.recordBrief("t1", parts);
+    const brief = briefText(parts);
+    expect(tasks.timeline("t1").find((event) => event.kind === "briefed")?.text).not.toContain(
+      "A clause kept word for word.",
+    );
+    // The directions a turn carries repeat a later steer's words.
+    const directions =
+      renderDirections([
+        {
+          id: "d-meter",
+          scope: "r1",
+          scopeName: "theme",
+          origin: "captain-turn",
+          authority: "instruction",
+          revision: 1,
+          updatedAt: T0,
+          text: `When asked, ${later}.`,
+        } as KnowledgeDirectionRow,
+      ]) ?? "";
+    expect(directions).toContain(later);
     const files =
       "[attached file: plan.md]\nThe Theme row sits under Layout.\n[truncated 0 more characters; full text: /temp/plan.md]";
     const line: TypedWake = { facts: { kind: "crewmate-tab-line", words: TYPED, files } };
     const rendered = renderWake(line);
     const filesAt = rendered.indexOf(`\n${files}`);
-    const tabLine: TaskEvent = {
-      ...steer(2, 1, line, "crewmate-tab"),
-      text: rendered.slice(0, filesAt) + rendered.slice(filesAt + 1 + files.length),
-      data: { via: "crewmate-tab", outcome: "recorded-held", filesAt, words: replyWordsSpan(line) },
+    const steered = { decision: null, cardId: null, inboxId: 0 } as const;
+    // The Crewmate tab reads the task through the protocol, as the app does.
+    const read = (prompts: Line[]) => {
+      const { dir, transcripts } = setup();
+      writeFileSync(join(dir, `${SESSION}.jsonl`), jsonl(prompts));
+      const protocol = new TaskProtocol({
+        tasks,
+        repos: { get: () => undefined },
+        cards: { listOpen: () => [], snapshot: () => [] },
+        broadcastEvent: () => {},
+        emit: () => {},
+        now: () => T0,
+        coalesceMs: 0,
+        transcript: transcripts,
+      });
+      const lines = protocol.crewmate("t1").lines;
+      protocol.dispose();
+      return lines;
     };
-    const firstmate = steer(3, 30, later, "tool");
+    tasks.turns.recordSteer("t1", {
+      ...steered,
+      text: later,
+      actor: "firstmate",
+      outcome: "mid-turn",
+      via: "tool",
+    });
 
-    // An ordinary first prompt: the brief and the turn's directions, then a later steer.
-    writeFileSync(
-      join(dir, `${SESSION}.jsonl`),
-      jsonl([claude.prompt(1, `${brief}\n\n${directions}`), claude.prompt(31, later)]),
-    );
-    let lines = transcripts.of(task(), [briefed, firstmate], false).lines;
-    expect(ofKind(lines, "brief").map(({ text }) => text)).toEqual([`${brief}\n\n${directions}`]);
+    // An ordinary first prompt: the brief and the turn's directions, then the later steer.
+    let lines = read([claude.prompt(1, `${brief}\n\n${directions}`), claude.prompt(31, later)]);
+    expect(ofKind(lines, "brief").map(({ text }) => text)).toEqual([
+      redactObserveText(`${brief}\n\n${directions}`),
+    ]);
     expect(ofKind(lines, "sent").map(({ from, text }) => ({ from, text }))).toEqual([
       { from: "firstmate", text: later },
     ]);
 
-    // A first prompt the brief shares with a captain's line and its files.
-    const shared = setup();
-    writeFileSync(
-      join(shared.dir, `${SESSION}.jsonl`),
-      jsonl([claude.prompt(1, `${brief}\n\n${rendered}\n\n${directions}`)]),
-    );
-    lines = shared.transcripts.of(task(), [briefed, tabLine], false).lines;
-    expect(ofKind(lines, "brief").map(({ text }) => text)).toEqual([brief]);
-    expect(ofKind(lines, "sent").map(({ from, text }) => ({ from, text }))).toEqual([
-      { from: "captain", text: TYPED },
+    // A first prompt the brief shares with a captain's line and its files, the later steer not
+    // yet sent: the line reads as the captain's, and the steer is not read as sent.
+    tasks.turns.recordSteer("t1", {
+      ...steered,
+      // As CrewSteer records it: the files block left out where it stood.
+      text: rendered.slice(0, filesAt) + rendered.slice(filesAt + 1 + files.length),
+      filesAt,
+      words: replyWordsSpan(line),
+      actor: "captain",
+      outcome: "recorded-held",
+      via: "crewmate-tab",
+    });
+    lines = read([claude.prompt(1, `${brief}\n\n${rendered}\n\n${directions}`)]);
+    expect(ofKind(lines, "brief").map(({ text }) => text)).toEqual([
+      redactObserveText(`${brief}\n\n${directions}`),
     ]);
+    expect(ofKind(lines, "sent").map(({ from, text, queued }) => ({ from, text, queued }))).toEqual(
+      [{ from: "captain", text: TYPED, queued: false }],
+    );
     expect(JSON.stringify(lines)).not.toContain("full text:");
+    db.close();
   });
 
   it("shows what the session holds as the Claude client's own file and the app's copy of it stand in for each other", () => {

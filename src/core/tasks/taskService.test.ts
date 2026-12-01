@@ -1448,7 +1448,7 @@ describe("guidance kept for a task's next turn", () => {
   });
 });
 
-// INF-8057's third review of INF-7874 part 2: a captain's line whose words the record redacts still
+// A captain's line whose words the record redacts still
 // names where its left-out files stood, so its transcript reads it as the captain's line.
 describe("a captain's steer with files left out of its record", () => {
   it("keeps where the files stood once the words before them are redacted", () => {

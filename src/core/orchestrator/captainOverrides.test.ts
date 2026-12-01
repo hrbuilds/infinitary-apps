@@ -148,7 +148,7 @@ describe("the captain's override", () => {
     });
   });
 
-  // INF-8057's review of INF-7874 part 2: a file that rode the captain's message is never words
+  // A file that rode the captain's message is never words
   // they typed, so its text never passes a hold or reaches a report as theirs.
   it("never reads a file that rode the captain's message as words they typed", async () => {
     initOverflowDir(scratchDir("infinitary-overrides-files-"));
