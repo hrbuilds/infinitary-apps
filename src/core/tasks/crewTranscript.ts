@@ -403,6 +403,7 @@ function sentLines(
   steers: readonly TaskEvent[],
   delivered: Set<number>,
   brief?: ServedBrief | null,
+  carriedKnown = false,
 ): CrewLine[] {
   if (brief) {
     // The brief the receipt served, whole, ends where it ends in the prompt. The lane's messages
@@ -433,7 +434,9 @@ function sentLines(
       ).trim();
       return [
         ...(shown ? [{ kind: "brief" as const, id, at, text: bounded(shown) }] : []),
-        ...(lane.trim() ? sentLines(`${id}#sent`, at, lane, carried, delivered) : []),
+        ...(lane.trim()
+          ? sentLines(`${id}#sent`, at, lane, carried, delivered, undefined, true)
+          : []),
       ];
     }
   }
@@ -443,29 +446,22 @@ function sentLines(
   // Where in the prompt a steer stands, each place read once, so two steers with the same words
   // (two lines of pictures or files alone) are two places, never one place twice.
   const taken = new Set<number>();
-  // What follows a captain's message opening may be its files' text, which can repeat any later
-  // message's words: a message that is not the captain's is read as sent only before it.
-  const files = Math.min(
-    prompt.length,
-    ...CAPTAIN_MESSAGE_OPENINGS.map((opening) => prompt.indexOf(opening)).filter((at) => at >= 0),
-  );
-  const carries = (claim: boolean) => (steer: TaskEvent) => {
-    const at = steer.data?.filesAt;
-    const split = typeof at === "number" && at >= 0 && at <= steer.text.length;
-    // The record left the files block out at `filesAt`; the prompt holds both sides around it.
-    const head = steerHead(steer);
-    const tail = split ? steer.text.slice(at).trim() : "";
-    if (!head && !tail) return false;
-    for (let start = prompt.indexOf(head); start >= 0; start = prompt.indexOf(head, start + 1)) {
-      if (steer.actor !== "captain" && start >= files) return false;
-      if (taken.has(start)) continue;
-      if (tail && !prompt.includes(tail, start + head.length)) return false;
-      if (claim) taken.add(start);
-      return true;
-    }
-    return false;
-  };
-  const fresh = steers.filter((steer) => !delivered.has(steer.id) && carries(true)(steer));
+  // The rows a turn noted for this very prompt are what it carried (`TaskService.notePromptRows`).
+  const digest = promptDigest(text);
+  const noted = steers.filter((steer) => {
+    const prompts = steer.data?.prompts;
+    return Array.isArray(prompts) && prompts.includes(digest);
+  });
+  const known = carriedKnown || noted.length > 0;
+  const candidates = carriedKnown ? steers : known ? noted : steers;
+  const fresh = known
+    ? candidates.filter((steer) => !delivered.has(steer.id))
+    : matched(
+        prompt,
+        candidates.filter((steer) => !delivered.has(steer.id)),
+        taken,
+      );
+  if (known) for (const steer of fresh) placeOf(prompt, steer, taken);
   if (brief !== undefined) {
     // The brief reads as it was sent, outside words included, up to the first message after it: a
     // steer it carries, or any captain's message, matched or not, whose files follow its opening.
@@ -494,7 +490,8 @@ function sentLines(
   }
   // A steer the crewmate was sent again - a turn's end took it back and sent it
   // as the next turn - reads as its sender's line again, never as the app's.
-  const carried = fresh.length > 0 ? fresh : steers.filter(carries(false));
+  const carried =
+    fresh.length > 0 ? fresh : known ? candidates : matched(prompt, candidates, new Set());
   if (carried.length === 0) {
     // A captain's message no steer was matched to stops at its lead: what follows is theirs and
     // its files, which the app's own line never shows.
@@ -505,6 +502,79 @@ function sentLines(
     delivered.add(steer.id);
     return steerLine(steer, carried.length === 1 ? id : `${id}#${index}`, at, false);
   });
+}
+
+/** Where a steer's recorded text stands in a prompt from `from`, its files left out between. */
+function placeOf(
+  prompt: string,
+  steer: TaskEvent,
+  taken: Set<number>,
+  from = 0,
+  allowed: (start: number) => boolean = () => true,
+): { start: number; files?: [number, number] } | undefined {
+  const at = steer.data?.filesAt;
+  const split = typeof at === "number" && at >= 0 && at <= steer.text.length;
+  // The record left the files block out at `filesAt`; the prompt holds both sides around it.
+  const head = steerHead(steer);
+  const tail = split ? steer.text.slice(at).trim() : "";
+  if (!head && !tail) return undefined;
+  for (
+    let start = prompt.indexOf(head, from);
+    start >= 0;
+    start = prompt.indexOf(head, start + 1)
+  ) {
+    if (taken.has(start) || !allowed(start)) continue;
+    const end = tail ? prompt.indexOf(tail, start + head.length) : start + head.length;
+    if (end < 0) return undefined;
+    taken.add(start);
+    return {
+      start,
+      ...(split ? { files: [start + head.length, tail ? end : prompt.length] } : {}),
+    };
+  }
+  return undefined;
+}
+
+/**
+ * The steers a prompt no turn noted rows for carries, by their words, read in order through it: a
+ * captain's message at a time, the next one found after the last; the span where a matched one's
+ * files stood, and all of the prompt from a captain's message no steer matches, may hold file text
+ * that repeats any message's words, so nothing is read as sent there.
+ */
+function matched(prompt: string, steers: readonly TaskEvent[], taken: Set<number>): TaskEvent[] {
+  const found = new Set<TaskEvent>();
+  const skipped: [number, number][] = [];
+  let open = prompt.length;
+  const allowed = (start: number) =>
+    start < open && !skipped.some(([from, to]) => start >= from && start < to);
+  const openings = CAPTAIN_MESSAGE_OPENINGS.flatMap((opening) => {
+    const all: number[] = [];
+    for (let at = prompt.indexOf(opening); at >= 0; at = prompt.indexOf(opening, at + 1))
+      all.push(at);
+    return all;
+  }).sort((a, b) => a - b);
+  let cursor = 0;
+  for (;;) {
+    let next: { steer: TaskEvent; start: number; files?: [number, number] } | undefined;
+    for (const steer of steers) {
+      if (steer.actor !== "captain" || found.has(steer)) continue;
+      const place = placeOf(prompt, steer, new Set(taken), cursor, allowed);
+      if (place && (!next || place.start < next.start)) next = { steer, ...place };
+    }
+    const unmatched = openings.find((at) => at >= cursor && allowed(at));
+    if (unmatched !== undefined && (!next || unmatched < next.start)) {
+      open = Math.min(open, unmatched);
+      break;
+    }
+    if (!next) break;
+    found.add(next.steer);
+    taken.add(next.start);
+    cursor = next.files ? next.files[1] : next.start + steerHead(next.steer).length;
+    if (next.files) skipped.push(next.files);
+  }
+  for (const steer of steers)
+    if (steer.actor !== "captain" && placeOf(prompt, steer, taken, 0, allowed)) found.add(steer);
+  return steers.filter((steer) => found.has(steer));
 }
 
 /** A steer's recorded words before where its files stood, or all of them. */

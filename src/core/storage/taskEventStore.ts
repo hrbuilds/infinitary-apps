@@ -421,6 +421,24 @@ export class TaskEventStore {
       .run(prompt, JSON.stringify({ length, rows }), eventId);
   }
 
+  /**
+   * The steers of lane rows `rows` were carried by the prompt or steer whose `promptDigest` is
+   * `prompt`: the Crewmate transcript reads them as sent there by that fact, never by their words.
+   */
+  notePromptRows(taskId: string, rows: readonly number[], prompt: string): void {
+    if (rows.length === 0) return;
+    this.db
+      .prepare(
+        // i18n-exempt: SQL, never shown to a person
+        `UPDATE task_events SET data_json = json_set(data_json, '$.prompts',
+           json(json_insert(coalesce(json_extract(data_json, '$.prompts'), '[]'), '$[#]', ?)))
+         WHERE task_id = ? AND kind = 'steered' AND json_valid(data_json)
+           AND json_extract(data_json, '$.inboxId') IN (SELECT value FROM json_each(?))
+           AND NOT EXISTS (SELECT 1 FROM json_each(coalesce(json_extract(data_json, '$.prompts'), '[]')) WHERE value = ?)`,
+      )
+      .run(prompt, taskId, JSON.stringify(rows), prompt);
+  }
+
   /** A response request a message asked of the task its `ask` event names. */
   addAskRequest(eventId: number, requestId: string): void {
     this.db

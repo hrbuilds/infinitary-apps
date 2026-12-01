@@ -949,11 +949,20 @@ export class TaskService {
    */
   notePromptContext(id: string, rows: readonly number[], prompt: string, length: number): void {
     const run = this.writer.write(() => {
+      this.writer.events.notePromptRows(id, rows, promptDigest(prompt));
       const receipt = this.writer.events.latestOfKind(id, "briefed");
       const row = receipt?.data?.row;
       if (receipt && typeof row === "number" && rows.includes(row))
         this.writer.events.setBriefContext(receipt.id, promptDigest(prompt), length, rows);
     });
+    run();
+  }
+
+  /** The steers of lane rows `rows` were carried by the steer `text` (`TaskEventStore.notePromptRows`). */
+  notePromptRows(id: string, rows: readonly number[], text: string): void {
+    const run = this.writer.write(() =>
+      this.writer.events.notePromptRows(id, rows, promptDigest(text)),
+    );
     run();
   }
 

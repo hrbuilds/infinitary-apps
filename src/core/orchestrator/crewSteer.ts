@@ -785,6 +785,7 @@ export class CrewSteer {
         const steered = this.steerIntoTurn(task, task.session, message + notice, [id], liveImages)
           .then((): SteerDelivery => {
             this.recordSteer(taskId, message, source, "mid-turn", id);
+            this.core.options.tasks.notePromptRows(taskId, [id], message);
             return "mid-turn";
           })
           .catch((caught: unknown): SteerDelivery => {
@@ -947,6 +948,7 @@ export class CrewSteer {
     };
     task.unreadSteers.push(handed);
     const order = laneOrder(ids);
+    this.core.options.tasks.notePromptRows(task.id, ids, text);
     for (const id of ids) this.steeringRows.add(id);
     try {
       if (images) await session.steer(text, images, order);

@@ -32,6 +32,7 @@ import { initOverflowDir } from "../overflow";
 import { crewmateHandoverDir } from "../paths";
 import { sendSourceFile } from "../placed/sourceFiles";
 import type { WorkDevices } from "../placed/workDevices";
+import { promptDigest } from "../tasks/crewTranscript";
 import { HANDOVER_IN_DIR_NAME, handoverFileName, keepHandoverFiles } from "../tasks/handoverFiles";
 import { seedTask } from "../tasks/seedTask";
 import { TaskService } from "../tasks/taskService";
@@ -65,6 +66,13 @@ function steers(h: Pick<ReturnType<typeof setup>, "tasks">, taskId: string) {
     .timeline(taskId)
     .filter((event) => event.kind === "steered")
     .map((event) => event.data?.outcome);
+}
+
+function prompts(h: Pick<ReturnType<typeof setup>, "tasks">, taskId: string) {
+  return h.tasks
+    .timeline(taskId)
+    .filter((event) => event.kind === "steered")
+    .map((event) => event.data?.prompts as string[] | undefined);
 }
 
 describe("a crewmate's steer, as CrewSteer delivers it", () => {
@@ -175,6 +183,8 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     delivered();
     await tick();
     expect(steers(h, h.taskId)).toEqual(["mid-turn"]);
+    // The transcript reads the steer as sent where the session holds it, by its row.
+    expect(prompts(h, h.taskId)).toEqual([[promptDigest("count the long presses too")]]);
   });
 
   it("answers a first mate steer with files before they cross, and wakes it when they cannot", async () => {
@@ -579,6 +589,11 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     expect(told.indexOf("Like this")).toBeLessThan(told.indexOf(`${GUIDANCE_MARK_WORDS} 1 `));
     expect(told.indexOf(`${GUIDANCE_MARK_WORDS} 1 `)).toBeLessThan(told.indexOf("Merge it"));
     expect(told.indexOf("Merge it")).toBeLessThan(told.indexOf(`${GUIDANCE_MARK_WORDS} 2 `));
+    // Both rows are noted as carried by the one steer that delivered them.
+    expect(prompts(h, h.taskId).map((noted) => noted?.at(-1))).toEqual([
+      promptDigest(told),
+      promptDigest(told),
+    ]);
   });
 
   // The first mate's steer on the captain's turn wraps

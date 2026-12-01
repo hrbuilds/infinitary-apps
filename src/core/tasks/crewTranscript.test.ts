@@ -20,7 +20,13 @@ import { SessionRecordStore } from "../storage/sessionRecordStore";
 import type { TaskEvent } from "../storage/taskEventStore";
 import type { TaskRecord } from "../storage/taskRecords";
 import { seedProject } from "../workspace/seedProject";
-import { CREW_BLOCK_TOOLS, CrewLiveText, CrewTranscripts, diffOf } from "./crewTranscript";
+import {
+  CREW_BLOCK_TOOLS,
+  CrewLiveText,
+  CrewTranscripts,
+  diffOf,
+  promptDigest,
+} from "./crewTranscript";
 import { TaskProtocol } from "./taskProtocol";
 import { TaskService } from "./taskService";
 
@@ -326,6 +332,67 @@ describe("the Crewmate tab's transcript", () => {
     expect(sent.map(({ id, from, text }) => ({ id: id.split("#")[1], from, text }))).toEqual([
       { id: "u21", from: "captain", text: TYPED },
       { id: "u31", from: "firstmate", text: repeat.text },
+    ]);
+  });
+
+  // Lines one prompt carried together read there by the rows its turn noted for it, and a prompt
+  // no turn noted rows for reads a line only outside where a captain's files may stand.
+  it("reads lines a prompt carried together as sent there, and a later line a file quotes as still waiting", () => {
+    const later = renderWake(typedLine("Move the toggle to the top"));
+    const firstmate = "Run the meter test once more.";
+    const files = `[attached file: plan.md]\n${later}\n${firstmate}\n[truncated 0 more characters; full text: /temp/plan.md]`;
+    const wake: TypedWake = { facts: { kind: "crewmate-tab-line", words: TYPED, files } };
+    const rendered = renderWake(wake);
+    const filesAt = rendered.indexOf(`\n${files}`);
+    const base = steer(1, 20, wake, "crewmate-tab");
+    const line: TaskEvent = {
+      ...base,
+      text: rendered.slice(0, filesAt) + rendered.slice(filesAt + 1 + files.length),
+      data: { ...base.data, filesAt },
+    };
+    const read = (prompts: Line[], events: TaskEvent[]) => {
+      const { dir, transcripts } = setup();
+      writeFileSync(join(dir, `${SESSION}.jsonl`), jsonl([claude.prompt(1, BRIEF), ...prompts]));
+      const lines = transcripts.of(task(), events, false).lines;
+      expect(JSON.stringify(lines)).not.toContain("full text:");
+      return ofKind(lines, "sent").map(({ id, from, text, queued }) => ({
+        at: id.split("#")[1],
+        from,
+        text,
+        queued,
+      }));
+    };
+
+    // The file quotes a captain's line recorded after it, still on its way: it stays waiting.
+    const waiting = steer(2, 40, typedLine("Move the toggle to the top"), "crewmate-tab");
+    expect(read([claude.prompt(21, rendered)], [line, waiting])).toEqual([
+      { at: "u21", from: "captain", text: TYPED, queued: false },
+      { at: "2", from: "captain", text: "Move the toggle to the top", queued: true },
+    ]);
+
+    // The line with its file and the first mate's line went in one prompt its turn noted rows for.
+    const together = `${rendered}\n\n${firstmate}`;
+    const noted = (event: TaskEvent): TaskEvent => ({
+      ...event,
+      data: { ...event.data, prompts: [promptDigest(together)] },
+    });
+    const told = steer(3, 25, firstmate, "tool");
+    expect(read([claude.prompt(31, together)], [noted(line), noted(told)])).toEqual([
+      { at: "u31", from: "captain", text: TYPED, queued: false },
+      { at: "u31", from: "firstmate", text: firstmate, queued: false },
+    ]);
+
+    // A captain's line of words alone and the first mate's line in one prompt no turn noted rows
+    // for: both read as sent there.
+    const words = renderWake(typedLine(TYPED));
+    expect(
+      read(
+        [claude.prompt(31, `${words}\n\n${firstmate}`)],
+        [steer(1, 20, typedLine(TYPED), "crewmate-tab"), told],
+      ),
+    ).toEqual([
+      { at: "u31", from: "captain", text: TYPED, queued: false },
+      { at: "u31", from: "firstmate", text: firstmate, queued: false },
     ]);
   });
 

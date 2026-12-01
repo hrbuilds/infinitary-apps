@@ -21,7 +21,7 @@ import { initOverflowDir } from "../overflow";
 import { NotOpenThere } from "../placed/crewMachines";
 import type { TaskEvent } from "../storage/taskEventStore";
 import type { TaskRecord } from "../storage/taskRecords";
-import { CrewTranscripts } from "./crewTranscript";
+import { CrewTranscripts, promptDigest } from "./crewTranscript";
 
 fakeCrewTimersEachTest();
 
@@ -82,6 +82,11 @@ describe("the Crewmate tab's first prompt, as the crew assembles it", () => {
     expect(first).toContain("The Theme row sits under Layout.");
     expect(first.lastIndexOf(question)).toBeGreaterThan(first.indexOf(TYPED));
     expect(Object.keys(receipt()?.data?.contexts ?? {})).toHaveLength(2);
+    // The captain's line is noted as carried by the prompt the session holds.
+    const line = h.tasks
+      .timeline(taskId)
+      .find((event) => event.kind === "steered" && event.actor === "captain");
+    expect(line?.data?.prompts).toContain(promptDigest(first));
     // Once that turn ends, the first mate sends the file's own words: they read only where sent.
     const repeat = "The Theme row sits under Layout.";
     crewmate.emit({ type: "turn_end", taskId });
