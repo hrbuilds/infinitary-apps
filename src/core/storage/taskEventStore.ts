@@ -404,16 +404,21 @@ export class TaskEventStore {
       .run(eventId);
   }
 
-  /** A brief's receipt keeps, once, how long the context its first prompt added after it was. */
-  setBriefContext(eventId: number, length: number): void {
+  /**
+   * A brief's receipt keeps, per prompt that served it (by `promptDigest`), how long the context
+   * that prompt's turn added after the lane's messages was: the transcript reads the split of the
+   * prompt the session actually holds, whichever attempt that was. A receipt kept before this map
+   * existed takes it on its first such prompt.
+   */
+  setBriefContext(eventId: number, prompt: string, length: number): void {
     this.db
       .prepare(
         // i18n-exempt: SQL, never shown to a person
-        `UPDATE task_events SET data_json = json_set(data_json, '$.context', ?)
-         WHERE id = ? AND kind = 'briefed' AND json_valid(data_json)
-           AND json_type(data_json, '$.context') = 'null'`,
+        `UPDATE task_events SET data_json = json_set(coalesce(data_json, '{}'), '$.contexts',
+           json(json_insert(coalesce(json_extract(data_json, '$.contexts'), '{}'), '$."' || ? || '"', ?)))
+         WHERE id = ? AND kind = 'briefed' AND (data_json IS NULL OR json_valid(data_json))`,
       )
-      .run(length, eventId);
+      .run(prompt, length, eventId);
   }
 
   /** A response request a message asked of the task its `ask` event names. */

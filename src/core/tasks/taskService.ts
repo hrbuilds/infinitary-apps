@@ -63,6 +63,7 @@ import {
 } from "../storage/taskSelection";
 import { compactBrief, expandBrief, reportHash } from "./briefReceipt";
 import { admitUnderParent, type ContainerLoop, reopenHeldContainers } from "./containerParents";
+import { promptDigest } from "./crewTranscript";
 import {
   joinWithRepositories,
   moveIntoProject,
@@ -924,8 +925,7 @@ export class TaskService {
         actor: "host",
         kind: "briefed",
         text,
-        // `context` waits for the first prompt that serves the brief (`notePromptContext`).
-        data: { ...(refs.length > 0 ? { reports: refs } : {}), context: null },
+        ...(refs.length > 0 ? { data: { reports: refs } } : {}),
         feed: false,
       });
     });
@@ -933,14 +933,16 @@ export class TaskService {
   }
 
   /**
-   * The first prompt that serves the brief: how long what its turn added after the lane's
-   * messages is - directions, pending requests, a review assignment - kept on the receipt once,
-   * so the Crewmate transcript reads that context with the brief, never as a message.
+   * A prompt that serves the brief: how long what its turn added after the lane's messages is -
+   * directions, pending requests, a review assignment - kept on the receipt under that prompt's
+   * digest, so the Crewmate transcript reads that context with the brief, never as a message, and
+   * an attempt the session refused before it held it never speaks for the prompt it does hold.
    */
-  notePromptContext(id: string, length: number): void {
+  notePromptContext(id: string, prompt: string, length: number): void {
     const run = this.writer.write(() => {
       const receipt = this.writer.events.latestOfKind(id, "briefed");
-      if (receipt) this.writer.events.setBriefContext(receipt.id, length);
+      if (receipt && prompt.includes(this.servedBrief(receipt)))
+        this.writer.events.setBriefContext(receipt.id, promptDigest(prompt), length);
     });
     run();
   }

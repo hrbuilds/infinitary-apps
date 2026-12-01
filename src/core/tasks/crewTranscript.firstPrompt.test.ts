@@ -43,6 +43,9 @@ describe("the Crewmate tab's first prompt, as the crew assembles it", () => {
     install.resolve({ outcome: "skipped" });
     await tick();
     expect(crewmate.promptCalls).toEqual([]);
+    // The receipt holds no prompt's context yet, as one kept before receipts held them.
+    const receipt = () => h.tasks.timeline(taskId).find((event) => event.kind === "briefed");
+    expect(receipt()?.data?.contexts).toBeUndefined();
 
     // A request the crewmate was already sent, still waiting: the turn adds it as context.
     const question = "Does the meter count every press?";
@@ -59,6 +62,7 @@ describe("the Crewmate tab's first prompt, as the crew assembles it", () => {
     const first = crewmate.promptCalls[0] ?? "";
     expect(first).toContain("The Theme row sits under Layout.");
     expect(first.lastIndexOf(question)).toBeGreaterThan(first.indexOf(TYPED));
+    expect(Object.keys(receipt()?.data?.contexts ?? {})).toHaveLength(1);
 
     const root = scratchDir("infinitary-crew-first-prompt-");
     const dir = join(root, taskId, "sessions");
@@ -89,6 +93,31 @@ describe("the Crewmate tab's first prompt, as the crew assembles it", () => {
     ]);
     expect(JSON.stringify(lines)).not.toContain("The Theme row sits under Layout.");
     expect(JSON.stringify(lines)).not.toContain("full text:");
+
+    // A first prompt its receipt kept no length for, as one sent before receipts kept them, reads
+    // the brief and the captain's line, and still no file.
+    const unkept = h.tasks
+      .timeline(taskId)
+      .map((event) =>
+        event.kind === "briefed"
+          ? { ...event, data: { ...event.data, contexts: undefined } }
+          : event,
+      );
+    const before = new CrewTranscripts({ recordDirOf: (id) => join(root, id, "sessions") }).of(
+      record,
+      unkept,
+      false,
+      (receipt) => h.tasks.servedBrief(receipt),
+    ).lines;
+    expect(before.filter((line) => line.kind === "brief")).toHaveLength(1);
+    expect(JSON.stringify(before)).toContain("add a Theme toggle to Settings");
+    expect(
+      before.flatMap((line) =>
+        line.kind === "sent" ? [{ from: line.from, text: line.text }] : [],
+      ),
+    ).toEqual([{ from: "captain", text: TYPED }]);
+    expect(JSON.stringify(before)).not.toContain("The Theme row sits under Layout.");
+    expect(JSON.stringify(before)).not.toContain("full text:");
 
     // A read of a transcript that did not move reads no brief back.
     const served = vi.fn((receipt: TaskEvent) => h.tasks.servedBrief(receipt));

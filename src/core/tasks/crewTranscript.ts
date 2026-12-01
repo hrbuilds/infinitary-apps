@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { basename } from "node:path";
 import { sentFilesOf, sentPicturesOf, wordsWithFiles } from "@shared/attachments";
 import {
@@ -247,19 +248,26 @@ export class CrewLiveText {
 type SessionEntries = { file: string; entries: readonly JsonRecord[] };
 
 /**
- * The brief a first prompt served, whole, and how long the context its turn added after the
- * lane's messages was (`TaskService.notePromptContext`); no `context` on a receipt kept before
- * the first prompt noted it.
+ * The brief a first prompt served, whole, and how long the context each prompt that served it
+ * added after the lane's messages was, by `promptDigest` (`TaskService.notePromptContext`).
  */
-type ServedBrief = { text: string; context?: number };
+type ServedBrief = { text: string; contexts: Readonly<Record<string, unknown>> };
+
+/** A prompt as its session holds it, ends trimmed, named by its text alone. */
+export function promptDigest(prompt: string): string {
+  return createHash("sha256").update(prompt.trim()).digest("hex").slice(0, 32);
+}
 
 function briefOf(
   receipt: TaskEvent | undefined,
   served: (receipt: TaskEvent) => string,
 ): ServedBrief | undefined {
   if (!receipt) return undefined;
-  const context = receipt.data?.context;
-  return { text: served(receipt), ...(typeof context === "number" ? { context } : {}) };
+  const contexts = receipt.data?.contexts;
+  return {
+    text: served(receipt),
+    contexts: contexts && typeof contexts === "object" ? (contexts as Record<string, unknown>) : {},
+  };
 }
 
 /** The lines of a crewmate's sessions, oldest first, with what its record says about them. */
@@ -398,12 +406,27 @@ function sentLines(
   if (brief) {
     // The brief the receipt served, whole, ends where it ends in the prompt. The lane's messages
     // that rode with it follow it, and the context its turn added follows them, as long as the
-    // receipt says: only the messages between are matched as steers, and the context reads with
-    // the brief. A receipt that never noted its context reads the whole prompt as the brief.
+    // receipt kept for this very prompt says: only the messages between are matched as steers, and
+    // the context reads with the brief. A prompt the receipt kept no length for - one sent before
+    // receipts kept it - reads what follows the brief as an unreceipted first prompt does, so a
+    // file a message carries never reads as the brief.
     const start = text.indexOf(brief.text);
     if (start >= 0) {
       const end = start + brief.text.length;
-      const context = Math.max(end, text.length - (brief.context ?? text.length));
+      const length = brief.contexts[promptDigest(text)];
+      if (typeof length !== "number") {
+        const after = sentLines(`${id}#sent`, at, text.slice(end), steers, delivered, null);
+        const head = after[0]?.kind === "brief" ? after.shift() : undefined;
+        const tail = head?.kind === "brief" ? head.text : "";
+        const shown = [redactObserveText(text.slice(0, end)).trim(), tail]
+          .filter(Boolean)
+          .join("\n\n");
+        return [
+          ...(shown ? [{ kind: "brief" as const, id, at, text: bounded(shown) }] : []),
+          ...after,
+        ];
+      }
+      const context = Math.max(end, text.length - length);
       const lane = text.slice(end, context);
       const shown = redactObserveText(
         lane.trim()

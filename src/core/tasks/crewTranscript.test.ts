@@ -567,8 +567,12 @@ describe("the Crewmate tab's transcript", () => {
         } as KnowledgeDirectionRow,
       ]) ?? "";
     expect(directions).toContain(later);
-    // The turn that serves the brief keeps how long the context it added after the lane was.
-    tasks.notePromptContext("t1", `\n\n${directions}`.length);
+    // Each turn that serves the brief keeps how long the context it added after the lane was.
+    const context = `\n\n${directions}`.length;
+    // An attempt the session refused before it held it added no directions; each prompt the
+    // session holds is read by its own context.
+    tasks.notePromptContext("t1", brief, 0);
+    tasks.notePromptContext("t1", `${brief}\n\n${directions}`, context);
     const files =
       "[attached file: plan.md]\nThe Theme row sits under Layout.\n[truncated 0 more characters; full text: /temp/plan.md]";
     const line: TypedWake = { facts: { kind: "crewmate-tab-line", words: TYPED, files } };
@@ -622,6 +626,7 @@ describe("the Crewmate tab's transcript", () => {
       outcome: "recorded-held",
       via: "crewmate-tab",
     });
+    tasks.notePromptContext("t1", `${brief}\n\n${rendered}\n\n${directions}`, context);
     lines = read([claude.prompt(1, `${brief}\n\n${rendered}\n\n${directions}`)]);
     expect(ofKind(lines, "brief").map(({ text }) => text)).toEqual([
       redactObserveText(`${brief}\n\n${directions}`),
