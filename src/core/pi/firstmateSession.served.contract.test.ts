@@ -158,7 +158,6 @@ describe("served state (R2 provenance)", () => {
       });
       await session.prompt("turn one: chart a course", undefined, "order-one");
       const asked = provider.requests();
-      const append = SessionManager.prototype.appendMessage;
       const failing = vi
         .spyOn(SessionManager.prototype, "appendMessage")
         .mockImplementationOnce(() => {
@@ -168,13 +167,15 @@ describe("served state (R2 provenance)", () => {
       session.subscribe((event) => {
         if (event.type === "turn_failed") failed.push(event.error);
       });
-      await session.prompt("turn two: report our position", undefined, "order-two");
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      try {
+        await session.prompt("turn two: report our position", undefined, "order-two");
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      } finally {
+        failing.mockRestore();
+      }
       expect(failed).toEqual(["The disk is full."]);
       expect(provider.requests()).toBe(asked);
       expect(reads.map(([, , order]) => order)).toEqual(["order-one"]);
-      failing.mockRestore();
-      expect(SessionManager.prototype.appendMessage).toBe(append);
 
       await session.prompt("turn two: report our position", undefined, "order-three");
       const served = session.servedState?.();
