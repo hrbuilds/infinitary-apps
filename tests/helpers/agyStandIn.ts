@@ -54,7 +54,11 @@ export type AgyStep =
   /** The program moves the conversation to another model on its own. */
   | { moveModel: string }
   /** The program sends its plan, an update the app does not show. */
-  | { plan: string };
+  | { plan: string }
+  /** The program updates a call it never announced in this conversation. */
+  | { strayUpdate: string }
+  /** The program answers the prompt with no stop reason. */
+  | { noStopReason: true };
 
 export type AgyScenario = {
   version?: string;
@@ -327,7 +331,7 @@ let running:
   | undefined;
 
 async function runTurn(id: number | string, sessionId: string, steps: AgyStep[]): Promise<void> {
-  let stopReason = "end_turn";
+  let stopReason: string | undefined = "end_turn";
   let usage: Record<string, number> | undefined;
   let call = 0;
   const turn: NonNullable<typeof running> = { id, steps: [...steps], refuseLate: [] };
@@ -436,6 +440,14 @@ async function runTurn(id: number | string, sessionId: string, steps: AgyStep[])
         sessionUpdate: "plan",
         entries: [{ content: step.plan, priority: "medium", status: "pending" }],
       });
+    } else if ("strayUpdate" in step) {
+      update(sessionId, {
+        sessionUpdate: "tool_call_update",
+        toolCallId: step.strayUpdate,
+        status: "completed",
+      });
+    } else if ("noStopReason" in step) {
+      stopReason = undefined;
     } else if ("moveModel" in step) {
       currentModel = step.moveModel;
       update(sessionId, { sessionUpdate: "config_option_update", configOptions: configOptions() });
@@ -451,6 +463,7 @@ async function runTurn(id: number | string, sessionId: string, steps: AgyStep[])
   for (const late of turn.refuseLate) {
     send({ id: late, error: { code: -32603, message: "Prompt refused" } });
   }
+  send({ id, result: { ...(stopReason ? { stopReason } : {}), ...(usage ? { usage } : {}) } });
 }
 
 /** A cancel arrived while a turn waited for a steer: the turn ends cancelled. */

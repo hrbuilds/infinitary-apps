@@ -544,6 +544,35 @@ describe("an Antigravity crewmate", () => {
     ]);
   });
 
+  it("reads a prompt answered at a limit, never one a stray call update or a bare answer met", async () => {
+    const run = setUp({
+      turns: [
+        [{ strayUpdate: "call-elsewhere" }, { stop: "refusal" }],
+        [{ noStopReason: true }],
+        [{ stop: "max_tokens" }],
+      ],
+    });
+    const session = await run.start();
+    await session.prompt("First, refused.", undefined, "order-stray");
+    await session.prompt("Second, unanswered.", undefined, "order-bare");
+    await session.prompt("Third, cut at its limit.", undefined, "order-limit");
+    const saved = readFileSync(session.recordPath() as string, "utf8")
+      .trim()
+      .split("\n")
+      .map(
+        (line) =>
+          JSON.parse(line) as { message?: { role?: string; content?: { text?: string }[] } },
+      )
+      .filter((entry) => entry.message?.role === "user")
+      .map((entry) => entry.message?.content?.[0]?.text);
+    expect(saved).toEqual(["Third, cut at its limit."]);
+    expect(
+      run.events
+        .filter((event) => event.type === "input_read")
+        .map((event) => (event.type === "input_read" ? event.order : undefined)),
+    ).toEqual(["order-limit"]);
+  });
+
   it("stops a turn on request, and reports a stop's words as its failure", async () => {
     const run = setUp({
       turns: [

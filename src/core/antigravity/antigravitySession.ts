@@ -1058,13 +1058,10 @@ export class AntigravitySession implements ModelSession {
       case "tool_call_update": {
         const callId = typeof update.toolCallId === "string" ? update.toolCallId : "";
         if (!callId) return;
-        this.read(turn);
         if (!turn.started.has(callId)) {
+          // An update for a call the model never began is no answer to this prompt.
           if (update.sessionUpdate !== "tool_call") return;
-          if (this.seat && !this.seatAllows(update)) {
-            void this.abort(ANTIGRAVITY_WORDS.notIsolated);
-            return;
-          }
+          this.read(turn);
           turn.started.add(callId);
           const toolName = toolNameOf(update, this.own);
           this.record.toolCall(callId, toolName, toolArgsOf(update));
@@ -1255,7 +1252,8 @@ export class AntigravitySession implements ModelSession {
         });
         return;
       default:
-        this.read(turn);
+        // A limit the model reached answered the prompt; an answer with no stop reason says nothing.
+        if (typeof stop === "string") this.read(turn);
         this.finish(turn, {
           usage,
           error: m.accountsAntigravityTurnLimit({
