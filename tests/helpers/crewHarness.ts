@@ -83,6 +83,8 @@ export function answersPastBound(): { name: string; values: string[]; changed: b
 export type FakeCrewmate = FakeSession & {
   promptCalls: string[];
   promptImageCalls: (Parameters<ModelSession["prompt"]>[1] | undefined)[];
+  /** The order each prompt was handed with, which a read the case plays names. */
+  promptOrders: (string | undefined)[];
   finishPrompt: () => void;
   failPrompt: (message: string) => void;
   steer: Mock<ModelSession["steer"]>;
@@ -122,13 +124,16 @@ export function fakeCrewmate(options: FakeSessionOptions = {}): FakeCrewmate {
   });
   const promptCalls: string[] = [];
   const promptImageCalls: (Parameters<ModelSession["prompt"]>[1] | undefined)[] = [];
+  const promptOrders: (string | undefined)[] = [];
   const { prompt, steer, dispose } = session;
   return Object.assign(session, {
     promptCalls,
     promptImageCalls,
-    prompt: (text: string, images?: Parameters<ModelSession["prompt"]>[1]) => {
+    promptOrders,
+    prompt: (text: string, images?: Parameters<ModelSession["prompt"]>[1], order?: string) => {
       promptCalls.push(text);
       promptImageCalls.push(images);
+      promptOrders.push(order);
       return prompt(text, images);
     },
     abort: async (failure?: string) => {

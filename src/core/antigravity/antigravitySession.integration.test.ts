@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ANTIGRAVITY_PROVIDER_ID } from "@shared/antigravity";
@@ -252,15 +253,18 @@ describe("an Antigravity crewmate", () => {
     ]);
     // Each read names the record entry that holds its turn's words, as the Crewmate transcript
     // finds it.
-    const saved = readFileSync(path, "utf8")
+    const lines = readFileSync(path, "utf8")
       .trim()
       .split("\n")
-      .map((line) => JSON.parse(line) as { id?: string; message?: { role?: string } })
-      .filter((entry) => entry.message?.role === "user");
+      .map(
+        (line) => JSON.parse(line) as { type?: string; id?: string; message?: { role?: string } },
+      );
+    const sessionId = lines.find((entry) => entry.type === "session")?.id;
+    const saved = lines.filter((entry) => entry.message?.role === "user");
     expect(saved).toHaveLength(2);
     expect(
       run.events.flatMap((event) => (event.type === "input_read" ? [event.entry] : [])),
-    ).toEqual(saved.map((entry) => `id:${entry.id}`));
+    ).toEqual(saved.map((entry) => `id:${sessionId}/${entry.id}`));
   });
 
   it("gives the account the Gemini models the program offered when a conversation opened", async () => {
@@ -501,6 +505,43 @@ describe("an Antigravity crewmate", () => {
       cutOff: { class: "no_headroom" },
     });
     expect(run.events.at(-1)).toEqual({ type: "turn_closed" });
+  });
+
+  // A prompt the program refused never reached the model: no update but its answer says it read
+  // it, and the record keeps only the prompt the model answered, so the Crewmate transcript's
+  // first prompt is the retry with its new context.
+  it("reads and records only a prompt the model answered, never one refused after an update", async () => {
+    const run = setUp({
+      turns: [[{ plan: "Look around." }, { stop: "refusal" }], [{ say: "Done." }]],
+    });
+    const session = await run.start();
+    await session.prompt("Go, with the old context.", undefined, "order-refused");
+    expect(run.events.filter((event) => event.type === "input_read")).toEqual([]);
+    await session.prompt("Go, with the new context.", undefined, "order-retry");
+    const lines = readFileSync(session.recordPath() as string, "utf8")
+      .trim()
+      .split("\n")
+      .map(
+        (line) =>
+          JSON.parse(line) as {
+            type?: string;
+            id?: string;
+            message?: { role?: string; content?: { text?: string }[] };
+          },
+      );
+    const sessionId = lines.find((entry) => entry.type === "session")?.id;
+    const saved = lines.filter((entry) => entry.message?.role === "user");
+    expect(saved.map((entry) => entry.message?.content?.[0]?.text)).toEqual([
+      "Go, with the new context.",
+    ]);
+    expect(run.events.filter((event) => event.type === "input_read")).toEqual([
+      {
+        type: "input_read",
+        textSha256: createHash("sha256").update("Go, with the new context.").digest("hex"),
+        entry: `id:${sessionId}/${saved[0]?.id}`,
+        order: "order-retry",
+      },
+    ]);
   });
 
   it("stops a turn on request, and reports a stop's words as its failure", async () => {

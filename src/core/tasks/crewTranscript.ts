@@ -292,6 +292,8 @@ export function transcriptLines(
   const receipt = servedBrief ?? null;
   let clock = 0;
   for (const { file, entries } of sessions) {
+    // An entry id Pi or Antigravity gives is unique only within its session, which its read names.
+    const session = entries.find((entry) => entry.type === "session")?.id;
     entries.forEach((entry, index) => {
       const at = timeOf(entry) ?? clock;
       clock = Math.max(clock, at);
@@ -314,7 +316,9 @@ export function transcriptLines(
         const served = [entry.served, entry.id].find((at) => typeof at === "string");
         const held = [
           ...(served ? [`id:${served}`] : []),
-          `after:${typeof entry.parentId === "string" ? entry.parentId : ""}`,
+          ...(typeof session === "string" && typeof entry.id === "string"
+            ? [`id:${session}/${entry.id}`]
+            : []),
         ];
         lines.push(
           ...sentLines(id, at, text, steers, delivered, briefed ? undefined : receipt, false, held),
@@ -472,8 +476,10 @@ function sentLines(
   // placed by its reads alone.
   const known = carriedKnown || noted.length > 0;
   const candidates = carriedKnown ? steers : known ? noted : steers.filter(unnoted);
+  // Every row a read confirms here is shown here, one it confirmed at an earlier entry too: a
+  // retry carried it again. Only a match by words leaves out a steer already shown.
   const fresh = known
-    ? candidates.filter((steer) => !delivered.has(steer.id))
+    ? candidates
     : matched(
         prompt,
         candidates.filter((steer) => !delivered.has(steer.id)),
@@ -508,8 +514,7 @@ function sentLines(
   }
   // A steer the crewmate was sent again - a turn's end took it back and sent it
   // as the next turn - reads as its sender's line again, never as the app's.
-  const carried =
-    fresh.length > 0 ? fresh : known ? candidates : matched(prompt, candidates, new Set());
+  const carried = fresh.length > 0 || known ? fresh : matched(prompt, candidates, new Set());
   if (carried.length === 0) {
     // A captain's message no steer was matched to stops at its lead: what follows is theirs and
     // its files, which the app's own line never shows.

@@ -62,15 +62,15 @@ describe("served state (R2 provenance)", () => {
       expect(session.servedState?.()).toBeUndefined();
 
       const reads: string[] = [];
-      const readAt: (string | undefined)[] = [];
+      const readAt: (string | undefined)[][] = [];
       session.subscribe((event) => {
         if (event.type !== "input_read") return;
         reads.push(event.textSha256);
-        readAt.push(event.entry);
+        readAt.push([event.entry, event.order]);
       });
-      await session.prompt("turn one: chart a course");
+      await session.prompt("turn one: chart a course", undefined, "order-one");
       const first = session.servedState?.();
-      await session.prompt("turn two: report our position");
+      await session.prompt("turn two: report our position", undefined, "order-two");
       const second = session.servedState?.();
       expect(reads).toEqual([
         sha256("turn one: chart a course"),
@@ -79,11 +79,12 @@ describe("served state (R2 provenance)", () => {
       const file = session.recordPath() as string;
       session.dispose();
 
-      const entries = readFileSync(file, "utf8")
+      const lines = readFileSync(file, "utf8")
         .trim()
         .split("\n")
-        .map((line) => JSON.parse(line) as Entry)
-        .filter((entry) => entry.type !== "session");
+        .map((line) => JSON.parse(line) as Entry);
+      const sessionId = lines.find((entry) => entry.type === "session")?.id;
+      const entries = lines.filter((entry) => entry.type !== "session");
       const byId = new Map(entries.map((entry) => [entry.id, entry]));
       const messageText = (entry: Entry | undefined) => {
         const content = (entry?.message as { content?: unknown } | undefined)?.content;
@@ -111,12 +112,12 @@ describe("served state (R2 provenance)", () => {
       expect(branch.length).toBeGreaterThanOrEqual(2);
       expect(second?.prompt?.prefix?.sha256).toBe(sha256(JSON.stringify(branch)));
       expect(second?.steers).toEqual([]);
-      // Each read names the entry its saved input follows, as the Crewmate transcript finds it.
-      expect(readAt).toEqual(
-        [first?.prompt?.entryId, second?.prompt?.entryId].map(
-          (id) => `after:${byId.get(id ?? "")?.parentId ?? ""}`,
-        ),
-      );
+      // Each read names the entry its input was saved as, within its session, and the order it
+      // was given with, as the Crewmate transcript and the turn's owner find it.
+      expect(readAt).toEqual([
+        [`id:${sessionId}/${first?.prompt?.entryId}`, "order-one"],
+        [`id:${sessionId}/${second?.prompt?.entryId}`, "order-two"],
+      ]);
     } finally {
       await provider.close();
       rmSync(root, { recursive: true, force: true });

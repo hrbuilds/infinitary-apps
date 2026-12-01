@@ -261,49 +261,47 @@ it("still reports a prompt acknowledgement arriving after idle", async () => {
   }
 });
 
-// The racing prompt must not be sent again if the SDK puts its replay immediately after idle.
-it("keeps a joined prompt read when its replay follows idle", async () => {
-  const guidance = "Check the navigation too.";
-  let continueWork: (() => void) | undefined;
-  let finishWork: (() => void) | undefined;
+// A prompt the client acknowledges only once the next turn started is still read, by the order its
+// owner gave it, so its rows are noted where it was saved, never on the newer prompt.
+it("reports a prompt's acknowledgement arriving after the next prompt started, by its order", async () => {
+  const { sha256 } = await import("./claudeSessionRecord");
+  const uuids: string[] = [];
   const { factory } = scriptedClaudeQuery({
     onInput: (message, emit) => {
-      if (message.message.content !== guidance) {
-        continueWork = () =>
-          emit({ type: "system", subtype: "session_state_changed", state: "running" });
-        finishWork = () =>
-          emit({ type: "system", subtype: "session_state_changed", state: "idle" });
-        continueWork();
-        emit({ type: "user", isReplay: true, uuid: message.uuid, message: message.message });
+      uuids.push(String(message.uuid));
+      emit({ type: "system", subtype: "session_state_changed", state: "running" });
+      if (uuids.length === 2) {
+        emit({ type: "user", isReplay: true, uuid: uuids[0], message: message.message });
+        emit({ type: "user", isReplay: true, uuid: uuids[1], message: message.message });
       }
-      emit({ type: "result", subtype: "success", is_error: false, result: "The checks passed." });
+      emit({ type: "result", subtype: "success", is_error: false, result: "Done." });
       emit({ type: "system", subtype: "session_state_changed", state: "idle" });
-      if (message.message.content === guidance) {
-        continueWork?.();
-        emit({ type: "user", isReplay: true, uuid: message.uuid, message: message.message });
-      }
     },
   });
   const session = await scriptedClaudeFactory({
-    configDir: "/accounts/joined-late-ack",
+    configDir: "/accounts/later-acknowledgement",
     query: factory,
   }).open(codingSpec({ binding: { backend: "claude", accountId: "claude" }, cwd: "/worktree" }));
-  const starts: boolean[] = [];
-  let settled = false;
-  session.subscribe((event) => {
-    if (event.type === "continuation_started") starts.push(settled);
-  });
+  const events: SessionEvent[] = [];
+  session.subscribe((event) => events.push(event));
   try {
-    await session.prompt("Check the footer.");
-    continueWork?.();
-    await vi.waitFor(() => expect(session.isStreaming()).toBe(true));
-    expect(session.promptOrJoin).toBeDefined();
-    const disposition = await session.promptOrJoin?.(guidance);
-    settled = true;
-    expect(disposition).toBeUndefined();
-    await vi.waitFor(() => expect(starts).toEqual([false, true]));
+    await session.prompt("Do it.", undefined, "order-first");
+    await session.prompt("Do it.", undefined, "order-second");
+    expect(events.filter((event) => event.type === "input_read")).toEqual([
+      {
+        type: "input_read",
+        textSha256: sha256("Do it."),
+        entry: `id:${uuids[0]}`,
+        order: "order-first",
+      },
+      {
+        type: "input_read",
+        textSha256: sha256("Do it."),
+        entry: `id:${uuids[1]}`,
+        order: "order-second",
+      },
+    ]);
   } finally {
-    finishWork?.();
     session.dispose();
     await session.closed();
   }

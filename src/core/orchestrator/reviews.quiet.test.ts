@@ -50,16 +50,18 @@ describe("a review quiet after its builder's repairs", () => {
       const builder = fakeCrewmate();
       const reviewer = fakeCrewmate();
       // When each prompt reached the reviewer's conversation, as its session file stamps it, and
-      // the session's word that it read it, naming the entry it follows as a Pi session does.
+      // the session's word that it read it, naming the entry it saved it as within its session and
+      // the order it was handed with, as a Pi session does.
       const promptAt: number[] = [];
       const prompt = reviewer.prompt;
-      reviewer.prompt = (text, images) => {
+      reviewer.prompt = (text, images, order) => {
         const index = promptAt.push(Date.now()) - 1;
-        const done = prompt(text, images);
+        const done = prompt(text, images, order);
         reviewer.emit({
           type: "input_read",
           textSha256: createHash("sha256").update(text).digest("hex"),
-          entry: `after:${index > 0 ? `u${index - 1}` : ""}`,
+          entry: `id:review-session/u${index}`,
+          ...(order ? { order } : {}),
         });
         return done;
       };
@@ -214,7 +216,12 @@ describe("a review quiet after its builder's repairs", () => {
       const timeline = tasks.timeline(reviewId);
       const line = (closed: boolean, words: string) =>
         transcriptLines(
-          [{ file: "review.jsonl", entries }],
+          [
+            {
+              file: "review.jsonl",
+              entries: [{ type: "session", id: "review-session" }, ...entries],
+            },
+          ],
           repo.dir,
           timeline.filter((event) => event.kind === "steered"),
           timeline.filter(

@@ -399,8 +399,8 @@ describe("the Crewmate tab's transcript", () => {
   // Lines of the same text - lines of pictures alone - each read where the session read them, by
   // the session entry each read named (`TaskEventStore.notePromptRows`): one the turn refused first
   // and took only on its retry reads at that later entry, one it read twice reads at both, one it
-  // never read stays waiting whatever the clocks say, and an older saved input of the same text
-  // claims none of them.
+  // never read stays waiting whatever the clocks say, one a retry carried beside a new line reads
+  // at that entry beside it, and an older saved input of the same text claims none of them.
   it("reads each same-text line at the session's own read of it, and one it never read as still waiting", () => {
     const { dir, transcripts } = setup();
     const text = renderWake(typedLine(""));
@@ -438,6 +438,15 @@ describe("the Crewmate tab's transcript", () => {
         queued,
       }));
     };
+    // A retry carried the first line again beside the second, both read at its one entry.
+    expect(read([pictured(1, 20, ["u31", "u41"]), pictured(2, 25, ["u41"])], [11, 31, 41])).toEqual(
+      [
+        { at: "u11", owner: undefined, queued: false },
+        { at: "u31", owner: 1, queued: false },
+        { at: "u41", owner: 1, queued: false },
+        { at: "u41", owner: 2, queued: false },
+      ],
+    );
     // The first line refused, then read on its retry after the second; the third never read.
     expect(
       read([pictured(1, 20, ["u41"]), pictured(2, 25, []), pictured(3, 26, ["u31"])], [31, 41]),
@@ -458,6 +467,118 @@ describe("the Crewmate tab's transcript", () => {
     expect(read([pictured(1, 30, ["u31"])], [21, 31])).toEqual([
       { at: "u21", owner: undefined, queued: false },
       { at: "u31", owner: 1, queued: false },
+    ]);
+  });
+
+  // The Claude client folds a steer into its running turn as a queued command, an entry with its
+  // own uuid that names the uuid the steer was sent under, which is what its read names.
+  it("reads a steer the client folded into its turn at the uuid its read named", () => {
+    const { dir, transcripts } = setup();
+    const text = renderWake(typedLine(""));
+    const line = steer(1, 20, typedLine(""), "crewmate-tab");
+    const pictured: TaskEvent = {
+      ...line,
+      data: {
+        ...line.data,
+        inboxId: 11,
+        prompts: [inputNote(text, "id:sent-41")],
+        pictures: [
+          {
+            id: "5f0c2a8e-4b1d-4c3e-9a77-1d2e3f4a5b61",
+            kind: "image",
+            name: "shot-1.png",
+            mimeType: "image/png",
+            bytes: 70,
+            sha256: "a".repeat(64),
+            file: "0b6f9c1e-steer/1.png",
+          },
+        ],
+      },
+    };
+    writeFileSync(
+      join(dir, `${SESSION}.jsonl`),
+      jsonl([
+        claude.prompt(1, BRIEF),
+        {
+          type: "attachment",
+          sessionId: SESSION,
+          uuid: "folded-41",
+          timestamp: iso(41),
+          attachment: { type: "queued_command", prompt: text, source_uuid: "sent-41" },
+        },
+      ]),
+    );
+    const sent = ofKind(transcripts.of(task(), [pictured], false).lines, "sent");
+    expect(sent.map(({ id, sent, queued }) => ({ id, owner: sent?.owner.id, queued }))).toEqual([
+      { id: expect.stringMatching(/#folded-41$/), owner: 1, queued: false },
+    ]);
+  });
+
+  // Pi names an input by its saved entry's own id inside its session; two inputs written after the
+  // same entry, as after a rolled-back save, stay apart, and one whose save failed names none.
+  it("reads a Pi input at its own saved entry, never a sibling sharing its parent", () => {
+    const { dir, transcripts } = setup();
+    const text = renderWake(typedLine(""));
+    const pictured = (id: number, reads: string[]): TaskEvent => {
+      const line = steer(id, 20 + id, typedLine(""), "crewmate-tab");
+      return {
+        ...line,
+        data: {
+          ...line.data,
+          inboxId: 10 + id,
+          prompts: reads.map((entry) => inputNote(text, entry)),
+          pictures: [
+            {
+              id: `5f0c2a8e-4b1d-4c3e-9a77-1d2e3f4a5b6${id}`,
+              kind: "image",
+              name: `shot-${id}.png`,
+              mimeType: "image/png",
+              bytes: 70,
+              sha256: "a".repeat(64),
+              file: `0b6f9c1e-steer/${id}.png`,
+            },
+          ],
+        },
+      };
+    };
+    const pi = (id: string, parentId: string | null, seconds: number, words: string): Line => ({
+      type: "message",
+      id,
+      parentId,
+      timestamp: iso(seconds),
+      message: {
+        role: "user",
+        content: [{ type: "text", text: words }],
+        timestamp: T0 + seconds * 1000,
+      },
+    });
+    writeFileSync(
+      join(dir, "pi-a.jsonl"),
+      jsonl([
+        { type: "session", id: "pi-a", timestamp: iso(0), cwd: WORKTREE },
+        pi("e1", null, 1, BRIEF),
+        pi("e2", "e1", 31, text),
+        pi("e3", "e1", 41, text),
+      ]),
+    );
+    writeFileSync(
+      join(dir, "pi-b.jsonl"),
+      jsonl([
+        { type: "session", id: "pi-b", timestamp: iso(50), cwd: WORKTREE },
+        pi("e3", null, 51, text),
+      ]),
+    );
+    const sent = ofKind(
+      transcripts.of(task(), [pictured(1, ["id:pi-a/e3"]), pictured(2, [])], false).lines,
+      "sent",
+    );
+    expect(
+      sent.map(({ id, sent, queued }) => ({ at: id.split("#")[1], owner: sent?.owner.id, queued })),
+    ).toEqual([
+      { at: "e2", owner: undefined, queued: false },
+      { at: "e3", owner: 1, queued: false },
+      { at: "e3", owner: undefined, queued: false },
+      { at: "2", owner: 2, queued: true },
     ]);
   });
 

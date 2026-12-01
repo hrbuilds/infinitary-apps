@@ -98,7 +98,7 @@ type Connection = {
 
 /** One prompt's caller, owned by its starting or running turn. */
 type Completion = { resolve: () => void; reject: (error: Error) => void };
-type Steer = { text: string; images?: SessionImage[] };
+type Steer = { text: string; images?: SessionImage[]; order?: string };
 /** `withheld`: the cut is the client's own mode refusing a crewmate's work (`notePermissionMode`). */
 type Interrupt = { at: number; cut?: string; withheld?: true };
 type Starting = {
@@ -175,6 +175,8 @@ export class ClaudeRollingSession extends ClaudeQueryCore<SessionEvent> implemen
   private afterSettle: (() => void)[] = [];
   /** The last settled prompt's messages, where `servedState` locates them. */
   private served: Pushed[] | undefined;
+  /** The inputs of the turn that settled last, whose acknowledgements can still arrive. */
+  private settled: Pushed[] = [];
   /** The session this one started over from, until the owner takes it. */
   private renewal: SessionRenewal | undefined;
   /** The client took a prompt under the current id: a reattach resumes it. */
@@ -244,7 +246,7 @@ export class ClaudeRollingSession extends ClaudeQueryCore<SessionEvent> implemen
     return claudeModelName(this.answering ?? this.asked);
   }
 
-  prompt(text: string, images?: SessionImage[]): Promise<void> {
+  prompt(text: string, images?: SessionImage[], order?: string): Promise<void> {
     if (this.life !== "open") return Promise.reject(new Error(ENDED_TEXT));
     if (this.isStreaming()) {
       // Overwriting the running turn would orphan whoever awaits it; work
@@ -256,37 +258,16 @@ export class ClaudeRollingSession extends ClaudeQueryCore<SessionEvent> implemen
     return new Promise<void>((resolve, reject) => {
       const mine: Starting = { kind: "starting", completion: { resolve, reject }, early: [] };
       this.turn = mine;
-      void this.start(mine, text, images);
+      void this.start(mine, text, images, order);
     });
   }
 
-  promptOrJoin(text: string, images?: SessionImage[]): Promise<undefined | "unread"> {
-    if (this.afterJoined)
-      return new Promise((resolve, reject) => {
-        this.afterJoined?.push(() => {
-          void this.promptOrJoin(text, images).then(resolve, reject);
-        });
-      });
-    const turn = this.turn;
-    if (
-      this.life !== "open" ||
-      turn.kind !== "running" ||
-      turn.by !== "continuation" ||
-      turn.joined
-    )
-      return this.prompt(text, images).then(() => undefined);
-    return new Promise<undefined | "unread">((resolve) => {
-      const connection = this.connection;
-      const input =
-        connection && !this.safeStop.stopping
-          ? this.push(connection, "steer", text, images)
-          : undefined;
-      turn.joined = { input, resolve };
-      this.joinedInput = turn.joined;
-    });
-  }
-
-  private async start(mine: Starting, text: string, images?: SessionImage[]): Promise<void> {
+  private async start(
+    mine: Starting,
+    text: string,
+    images?: SessionImage[],
+    order?: string,
+  ): Promise<void> {
     let connection: Connection;
     try {
       connection = await this.attach(mine);
@@ -310,8 +291,9 @@ export class ClaudeRollingSession extends ClaudeQueryCore<SessionEvent> implemen
       failed: false,
     };
     this.turn = running;
-    this.push(connection, "prompt", text, images);
-    for (const steer of mine.early) this.push(connection, "steer", steer.text, steer.images);
+    this.push(connection, "prompt", text, images, order);
+    for (const steer of mine.early)
+      this.push(connection, "steer", steer.text, steer.images, steer.order);
     // Keep a stop asked before attachment; only interrupt after the prompt
     // and its early steers are in the client's input.
     if (mine.stopAsked || this.life === "disposing") {
@@ -413,17 +395,17 @@ export class ClaudeRollingSession extends ClaudeQueryCore<SessionEvent> implemen
    * Into the running turn - a prompt's or a continuation's - at its next
    * step; with no turn to join, held for the owner to take back.
    */
-  steer(text: string, images?: SessionImage[]): Promise<void> {
+  steer(text: string, images?: SessionImage[], order?: string): Promise<void> {
     if (this.life !== "open") return Promise.reject(new Error(ENDED_TEXT));
     const connection = this.connection;
     if (this.safeStop.stopping) {
       // A stopping turn takes nothing more: the owner has it back at its end.
       this.held.push(text);
     } else if (this.turn.kind === "running" && connection) {
-      this.push(connection, "steer", text, images);
+      this.push(connection, "steer", text, images, order);
     } else if (this.turn.kind === "starting") {
       // The client is still starting: the steer follows the prompt in.
-      this.turn.early.push({ text, ...(images ? { images } : {}) });
+      this.turn.early.push({ text, ...(images ? { images } : {}), ...(order ? { order } : {}) });
     } else {
       this.held.push(text);
     }
@@ -812,11 +794,11 @@ export class ClaudeRollingSession extends ClaudeQueryCore<SessionEvent> implemen
     kind: Pushed["kind"],
     text: string,
     images: SessionImage[] | undefined,
-  ): Pushed | undefined {
+    order?: string,
+  ): void {
     const uuid = randomUUID();
     if (this.turn.kind !== "running") return;
-    const input: Pushed = { uuid, kind, text, acked: false };
-    this.turn.pushed.push(input);
+    this.turn.pushed.push({ uuid, kind, text, acked: false, ...(order ? { order } : {}) });
     connection.input.push(
       userMessage(text, kind === "steer" ? CLAUDE_STEER_PRIORITY : undefined, images, uuid),
     );
@@ -962,11 +944,11 @@ export class ClaudeRollingSession extends ClaudeQueryCore<SessionEvent> implemen
     }
     if (record.type === "user" && record.isReplay === true && typeof record.uuid === "string") {
       this.acksSeen = true;
-      const joined = this.joinedInput?.input;
-      const pushed =
-        this.turn.kind === "starting"
-          ? undefined
-          : this.turn.pushed.find((entry) => entry.uuid === record.uuid);
+      // An acknowledgement can arrive after its turn ended, even once the next one started.
+      const pushed = [
+        ...(this.turn.kind === "starting" ? [] : this.turn.pushed),
+        ...this.settled,
+      ].find((entry) => entry.uuid === record.uuid);
       if (pushed && !pushed.acked) {
         pushed.acked = true;
         // The transcript records a prompt under this uuid, a folded steer naming it as its source.
@@ -974,6 +956,7 @@ export class ClaudeRollingSession extends ClaudeQueryCore<SessionEvent> implemen
           type: "input_read",
           textSha256: sha256(pushed.text),
           entry: `id:${pushed.uuid}`,
+          ...(pushed.order ? { order: pushed.order } : {}),
         });
       }
     }
@@ -1158,7 +1141,7 @@ export class ClaudeRollingSession extends ClaudeQueryCore<SessionEvent> implemen
     if (turn.kind === "idle") return;
     const pushed = turn.kind === "running" ? turn.pushed : [];
     this.turn = { kind: "idle", pushed };
-    const joined = turn.kind === "running" && turn.by === "continuation" ? turn.joined : undefined;
+    this.settled = pushed;
     for (const entry of pushed) {
       if (entry.kind === "steer" && !entry.acked && entry !== joined?.input)
         this.held.push(entry.text);

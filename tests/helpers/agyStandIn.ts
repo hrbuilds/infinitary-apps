@@ -52,7 +52,9 @@ export type AgyStep =
   | { stop: string }
   | { usage: Record<string, number> }
   /** The program moves the conversation to another model on its own. */
-  | { moveModel: string };
+  | { moveModel: string }
+  /** The program sends its plan, an update the app does not show. */
+  | { plan: string };
 
 export type AgyScenario = {
   version?: string;
@@ -429,6 +431,11 @@ async function runTurn(id: number | string, sessionId: string, steps: AgyStep[])
       stopReason = step.stop;
     } else if ("usage" in step) {
       usage = step.usage;
+    } else if ("plan" in step) {
+      update(sessionId, {
+        sessionUpdate: "plan",
+        entries: [{ content: step.plan, priority: "medium", status: "pending" }],
+      });
     } else if ("moveModel" in step) {
       currentModel = step.moveModel;
       update(sessionId, { sessionUpdate: "config_option_update", configOptions: configOptions() });

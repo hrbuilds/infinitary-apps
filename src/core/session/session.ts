@@ -330,10 +330,12 @@ export type SessionEvent =
   | { type: "request_started" }
   /**
    * A prompt or steer entered the model context, not merely the send queue. Owner-only. `entry`
-   * names the session record's entry that holds it, where the backend knows it: `id:<entry id>`,
-   * or `after:<entry id>` for the entry written next after that one.
+   * names the session record's entry that holds it, where the backend knows it: `id:<uuid>` for
+   * an id unique to every record, `id:<session id>/<entry id>` for one unique within its session's
+   * record. `order` is the order the owner gave that very prompt or steer, where it gave one, so
+   * of two inputs with the same words the read names the one it took.
    */
-  | { type: "input_read"; textSha256: string; entry?: string }
+  | { type: "input_read"; textSha256: string; entry?: string; order?: string }
   /**
    * The backend resumed work on its own (a Claude background continuation),
    * or a conversation on another computer runs a turn this owner did not

@@ -17,6 +17,8 @@ export type Pushed = {
   kind: "prompt" | "steer";
   text: string;
   acked: boolean;
+  /** The order its owner gave it, which its read names (`input_read`). */
+  order?: string;
 };
 
 type ContractRecord = Extract<SessionSidecarRecord, { kind: "contract" }>;

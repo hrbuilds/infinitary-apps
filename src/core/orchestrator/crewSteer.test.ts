@@ -603,6 +603,52 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     expect(prompts(h, h.taskId)).toEqual([[inputNote(told, "id:u9")], [inputNote(told, "id:u9")]]);
   });
 
+  // Two Crewmate-tab lines of the same words, the first handed to a session that never takes it,
+  // as a work computer whose turn had not started answers. The read of the second names the order
+  // it was handed with, so its entry is the second's alone, never the older undelivered one's.
+  it("notes a read on the send whose order it names, never an older undelivered one with its words", async () => {
+    const h = await running();
+    await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "Like this");
+    await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "Like this");
+    await tick();
+    expect(steers(h, h.taskId)).toEqual(["mid-turn", "mid-turn"]);
+    const [first, second] = h.crewmate.steer.mock.calls;
+    expect(String(first?.[0])).toBe(String(second?.[0]));
+    const told = String(second?.[0]);
+    h.crewmate.emit({
+      type: "input_read",
+      textSha256: sha256(told),
+      entry: "id:u21",
+      order: String(second?.[2]),
+    });
+    expect(prompts(h, h.taskId)).toEqual([[], [inputNote(told, "id:u21")]]);
+  });
+
+  // A session can say it read a turn's prompt once the next turn began: the read still notes the
+  // rows that prompt carried, by the order it names, never the newer prompt of the same words.
+  it("notes a prompt's late read on its own rows once the next prompt was handed", async () => {
+    const h = await running();
+    h.crewmate.finishPrompt();
+    await tick();
+    const handed = () => h.crewmate.promptCalls.length;
+    const before = handed();
+    await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "Like this");
+    await vi.waitFor(() => expect(handed()).toBe(before + 1));
+    h.crewmate.finishPrompt();
+    await tick();
+    await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "Like this");
+    await vi.waitFor(() => expect(handed()).toBe(before + 2));
+    const [earlier, later] = h.crewmate.promptCalls.slice(before);
+    expect(earlier).toBe(later);
+    h.crewmate.emit({
+      type: "input_read",
+      textSha256: sha256(String(earlier)),
+      entry: "id:u5",
+      order: h.crewmate.promptOrders[before],
+    });
+    expect(prompts(h, h.taskId)).toEqual([[inputNote(String(earlier), "id:u5")], []]);
+  });
+
   // Two Crewmate-tab lines of the same words: the first the turn refused, the second it took.
   // Each is noted by the session entry its read named, so the later read of the first, once
   // retried, never stands for the second's.

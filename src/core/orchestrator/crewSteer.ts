@@ -942,24 +942,41 @@ export class CrewSteer {
   }
 
   /**
-   * A turn's prompt is handed to its session: the only input it waits on, since a turn starts on
-   * an idle session and an attempt it refused before reading leaves nothing read. Its brief's
-   * receipt keeps where the prompt's context starts (`TaskService.notePromptContext`).
+   * A turn's prompt is handed to its session. The inputs of the turn before stay handed, since a
+   * session can say it read one after the next turn starts; older ones its session never read
+   * are gone. Its brief's receipt keeps where the prompt's context starts
+   * (`TaskService.notePromptContext`).
    */
-  handPrompt(task: TaskRuntime, rows: readonly number[], prompt: string, context: number): void {
-    task.handedInputs = [handedInput(prompt, rows)];
+  handPrompt(
+    task: TaskRuntime,
+    rows: readonly number[],
+    prompt: string,
+    context: number,
+    order?: string,
+  ): void {
+    const turn = (task.handedTurns ?? 0) + 1;
+    task.handedTurns = turn;
+    task.handedInputs = [
+      ...(task.handedInputs ?? []).filter((given) => given.turn === turn - 1),
+      handedInput(prompt, rows, turn, order),
+    ];
     this.core.options.tasks.notePromptContext(task.id, rows, prompt, context);
   }
 
   /**
-   * The session read an input, by its words: the oldest handed one with those words. Only then
-   * does the record note its rows as carried, by the entry of the session's record that holds it,
-   * so an attempt the session refused, or a row still waiting, claims no input. A model request
+   * The session read an input: the one handed with the order its read names, or, from a session
+   * that names none, the oldest handed with those words. Only then does the record note its rows
+   * as carried, by the entry of the session's record that holds it, so an attempt the session
+   * refused or left undelivered, or a row still waiting, claims no input. A model request
    * beginning confirms no input: it can start before one is taken, or for one later refused.
    */
   readInput(task: TaskRuntime, event: SessionEvent): void {
     if (event.type !== "input_read") return;
-    const input = task.handedInputs?.find((given) => !given.read && given.sha === event.textSha256);
+    const input = task.handedInputs?.find(
+      (given) =>
+        !given.read &&
+        (event.order !== undefined ? given.order === event.order : given.sha === event.textSha256),
+    );
     if (!input) return;
     const note = inputNote(input.text, event.entry);
     // A steer recorded only once its session took it holds no event yet: noted then (`noteRead`).
@@ -998,7 +1015,7 @@ export class CrewSteer {
     };
     task.unreadSteers.push(handed);
     const order = laneOrder(ids);
-    const input = handedInput(text, ids);
+    const input = handedInput(text, ids, task.handedTurns ?? 0, order);
     task.handedInputs = [...(task.handedInputs ?? []), input];
     for (const id of ids) this.steeringRows.add(id);
     try {
@@ -1256,6 +1273,17 @@ function handoverMissingLine(from: string): string {
   return `Files from ${from} were to come with the message below, but they did not arrive. If you need them, say so in your report.`;
 }
 
-function handedInput(text: string, rows: readonly number[]): HandedInput {
-  return { sha: createHash("sha256").update(text).digest("hex"), text, rows: [...rows] };
+function handedInput(
+  text: string,
+  rows: readonly number[],
+  turn: number,
+  order: string | undefined,
+): HandedInput {
+  return {
+    sha: createHash("sha256").update(text).digest("hex"),
+    text,
+    rows: [...rows],
+    turn,
+    ...(order ? { order } : {}),
+  };
 }

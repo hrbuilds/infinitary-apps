@@ -700,7 +700,7 @@ export class SessionHost {
         // crewmate carries on by itself takes them too (INF-2603).
         if (!held.state.running && !session.isStreaming()) answer = { delivered: false };
         else {
-          await session.steer(steer.text, steer.images);
+          await session.steer(steer.text, steer.images, steer.orderId);
           answer = { delivered: true };
         }
         break;
@@ -1258,14 +1258,8 @@ export class SessionHost {
       this.ended(held, turn, "failed", new StoppedBeforeStartError().message, true);
       return { turn };
     }
-    const join = listsChange(this.options.homeChanges?.(), JOINED_CREW_PROMPT);
-    const prompting =
-      join && session.promptOrJoin
-        ? session.promptOrJoin(text, images)
-        : session.prompt(text, images);
-    held.turnOver = prompting.then(
-      (read) =>
-        this.ended(held, turn, "done", undefined, undefined, read === "unread" || undefined),
+    held.turnOver = session.prompt(text, images, orderId).then(
+      () => this.ended(held, turn, "done"),
       (error: unknown) =>
         this.ended(
           held,

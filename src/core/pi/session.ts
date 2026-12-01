@@ -441,6 +441,9 @@ class PiRollingSession implements ModelSession {
     prefix?: { messageCount: number; sha256: string };
   }> = [];
   private servedPromptPending = false;
+  /** The order of the prompt open now, and of each steer queued into it not yet served, oldest first. */
+  private promptOrder: string | undefined;
+  private steerOrders: Array<{ textSha256: string; order: string }> = [];
   private lastAssistant: AssistantMessage | undefined;
   private disposed = false;
   /** Includes host-side prompt preparation before Pi itself becomes busy. */
@@ -596,10 +599,12 @@ class PiRollingSession implements ModelSession {
     return undefined;
   }
 
-  async prompt(text: string, images?: SessionImage[]): Promise<void> {
+  async prompt(text: string, images?: SessionImage[], order?: string): Promise<void> {
     if (this.disposed) throw new Error(ENDED_SESSION_TEXT);
     refuseUnreadablePictures(this.session.model, images);
     const parts = toImageContents(images);
+    this.promptOrder = order;
+    this.steerOrders = [];
     this.keptSteers = [];
     this.failure = undefined;
     this.modelTurns = 0;
@@ -704,12 +709,13 @@ class PiRollingSession implements ModelSession {
     return this.options.reasoning;
   }
 
-  async steer(text: string, images?: SessionImage[]): Promise<void> {
+  async steer(text: string, images?: SessionImage[], order?: string): Promise<void> {
     if (this.disposed) throw new Error(ENDED_SESSION_TEXT);
     refuseUnreadablePictures(this.session.model, images);
     // Pi 0.99 returns the queued input disposition; callers only need the
     // queueing to finish, not its internal placement decision.
     await this.session.steer(text, toImageContents(images));
+    if (order) this.steerOrders.push({ textSha256: sha256(text), order });
   }
 
   /**
@@ -903,11 +909,19 @@ class PiRollingSession implements ModelSession {
     if (this.modelTurns >= cap && toolsRan) void this.abort(modelTurnsErrorMessage(cap));
   }
 
+  private takeSteerOrder(textSha256: string): string | undefined {
+    const at = this.steerOrders.findIndex((queued) => queued.textSha256 === textSha256);
+    return at < 0 ? undefined : this.steerOrders.splice(at, 1)[0]?.order;
+  }
+
   /**
    * A user message reached the model's context. Agent state already holds
    * it and Pi persists it right after the listeners, so the tree's current
-   * leaf is the entry it follows. The first one of a prompt is the prompt
-   * itself; later ones are steers queued into the running turn.
+   * leaf is the entry it follows, and its read names the entry Pi saved it
+   * as once the listeners return - none where the save failed. The first
+   * one of a prompt is the prompt itself; later ones are steers queued into
+   * the running turn, each the oldest queued with its words, as Pi serves
+   * its queue in order.
    */
   private noteServed(event: unknown): void {
     const message = (event as { message?: unknown }).message;
@@ -925,14 +939,22 @@ class PiRollingSession implements ModelSession {
       const prefix = live.at(-1) === message ? live.slice(0, -1) : live;
       item.prefix = { messageCount: prefix.length, sha256: sha256(JSON.stringify(prefix)) };
     }
+    const order = item.prefix ? this.promptOrder : this.takeSteerOrder(item.textSha256);
     this.served.push(item);
-    for (const listener of this.readListeners) {
-      listener({
-        type: "input_read",
-        textSha256: item.textSha256,
-        entry: `after:${item.parentEntryId ?? ""}`,
-      });
-    }
+    queueMicrotask(() => {
+      const manager = this.session.sessionManager;
+      const saved = manager
+        .getEntries()
+        .find((entry) => entry.type === "message" && entry.message === message);
+      for (const listener of this.readListeners) {
+        listener({
+          type: "input_read",
+          textSha256: item.textSha256,
+          ...(saved ? { entry: `id:${manager.getSessionId()}/${saved.id}` } : {}),
+          ...(order ? { order } : {}),
+        });
+      }
+    });
   }
 }
 

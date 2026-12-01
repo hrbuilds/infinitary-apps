@@ -290,10 +290,13 @@ type Sent = {
 type Running = {
   kind: "running";
   resolve: () => void;
-  /** The turn's own words, for the record and its read acknowledgement. */
+  /** The turn's own words and pictures, for the record and its read acknowledgement. */
   text: string;
+  images?: SessionImage[];
+  /** The order its owner gave the prompt, which its read names. */
+  order?: string;
   read: boolean;
-  /** The record's entry for its words, once written. */
+  /** The record's entry for its words, written once the model answered them. */
   entry?: string;
   /** Asked to stop; with words, the turn reports them as its failure. */
   cancel?: { cut?: string };
@@ -470,7 +473,7 @@ export class AntigravitySession implements ModelSession {
     return () => this.listeners.delete(listener);
   }
 
-  prompt(text: string, images?: SessionImage[]): Promise<void> {
+  prompt(text: string, images?: SessionImage[], order?: string): Promise<void> {
     if (this.life !== "open") return Promise.reject(new Error(ANTIGRAVITY_WORDS.ended));
     if (this.isStreaming()) return Promise.reject(new Error(ANTIGRAVITY_WORDS.busy));
     return new Promise<void>((resolve) => {
@@ -478,6 +481,8 @@ export class AntigravitySession implements ModelSession {
         kind: "running",
         resolve,
         text,
+        ...(images?.length ? { images } : {}),
+        ...(order ? { order } : {}),
         read: false,
         ended: new Set(),
         started: new Set(),
@@ -1028,19 +1033,13 @@ export class AntigravitySession implements ModelSession {
       return;
     }
     if (turn.kind !== "running" || !this.record) return;
-    this.read(turn);
     const taskId = this.spec.owner;
-    if (
-      update.sessionUpdate === "agent_message_chunk" ||
-      update.sessionUpdate === "agent_thought_chunk" ||
-      update.sessionUpdate === "tool_call"
-    ) {
-      if (!this.countRequest(turn)) return;
-    }
+    // Only the model's own answer - words, thinking or a call - shows it took the prompt.
     switch (update.sessionUpdate) {
       case "agent_message_chunk": {
         const text = contentText(update.content);
         if (!text) return;
+        this.read(turn);
         this.record.text(text);
         this.emit({ type: "assistant_delta", taskId, text });
         this.countOutput(turn, text);
@@ -1049,6 +1048,7 @@ export class AntigravitySession implements ModelSession {
       case "agent_thought_chunk": {
         const text = contentText(update.content);
         if (!text) return;
+        this.read(turn);
         this.record.thinking(text);
         this.emit({ type: "thinking_delta", taskId, text });
         this.countOutput(turn, text);
@@ -1058,6 +1058,7 @@ export class AntigravitySession implements ModelSession {
       case "tool_call_update": {
         const callId = typeof update.toolCallId === "string" ? update.toolCallId : "";
         if (!callId) return;
+        this.read(turn);
         if (!turn.started.has(callId)) {
           if (update.sessionUpdate !== "tool_call") return;
           if (this.seat && !this.seatAllows(update)) {
@@ -1176,7 +1177,6 @@ export class AntigravitySession implements ModelSession {
     for (const image of images ?? []) {
       blocks.push({ type: "image", data: image.data, mimeType: image.mimeType });
     }
-    turn.entry = this.record?.user(text, images);
     this.emit({ type: "request_started" });
     this.sayModel();
     turn.live = live;
@@ -1233,39 +1233,14 @@ export class AntigravitySession implements ModelSession {
       else this.fail(turn, caught);
       return false;
     }
-    sent.answered = true;
-    sent.taken = true;
-    sent.answer = answer;
-    if (this.turn !== turn) return true;
-    turn.usage = addedUsage(turn.usage, usageOf(answer));
-    // A later prompt still out carries the turn's end.
-    if (turn.sent.slice(turn.sent.indexOf(sent) + 1).some((other) => !other.answered)) return true;
-    this.settle(turn, answer);
-    return true;
-  }
-
-  /** Ends a turn on the answer that carries its end. */
-  private settle(turn: Running, answer: unknown): void {
+    if (lead) this.instructionsHeld = true;
+    if (this.turn !== turn) return;
     const stop = isRecord(answer) ? answer.stopReason : undefined;
-    this.read(turn);
-    const usage = turn.usage;
+    const usage = usageOf(answer);
+    // A cancelled or refused prompt the model never answered is no read of it.
     switch (stop) {
       case "end_turn":
-        // On the seat every answered model request reports usage; a turn
-        // the program ended with none ended on a failure it told in words.
-        if (this.seat && !usageOf(answer)) {
-          this.finish(turn, {
-            error:
-              this.record?.openText().trim() ||
-              m.accountsAntigravityTurnLimit({ reason: m.accountsAntigravityTurnLimitUnknown() }),
-          });
-          return;
-        }
-        // A turn that ended well read every steer the program took: one cut
-        // short answered at once, and the rest ran in this turn.
-        if (cutOf(turn) === undefined) {
-          for (const each of turn.sent) if (each.steer && each.taken) this.readSteer(each.steer);
-        }
+        this.read(turn);
         this.finish(turn, { usage });
         return;
       case "cancelled":
@@ -1280,6 +1255,7 @@ export class AntigravitySession implements ModelSession {
         });
         return;
       default:
+        this.read(turn);
         this.finish(turn, {
           usage,
           error: m.accountsAntigravityTurnLimit({
@@ -1348,23 +1324,16 @@ export class AntigravitySession implements ModelSession {
     for (const done of waiting) done();
   }
 
+  /** The model answered the turn's prompt: its record entry is written, and its read told. */
   private read(turn: Running): void {
     if (turn.read) return;
     turn.read = true;
-    this.emitRead(turn.text);
-  }
-
-  private readSteer(steer: { text: string; read: boolean }): void {
-    if (steer.read) return;
-    steer.read = true;
-    this.emitRead(steer.text);
-  }
-
-  private emitRead(text: string): void {
+    turn.entry = this.record?.user(turn.text, turn.images);
     this.emit({
       type: "input_read",
       textSha256: createHash("sha256").update(turn.text).digest("hex"),
-      ...(turn.entry ? { entry: `id:${turn.entry}` } : {}),
+      ...(turn.entry && this.id ? { entry: `id:${this.id}/${turn.entry}` } : {}),
+      ...(turn.order ? { order: turn.order } : {}),
     });
   }
 
