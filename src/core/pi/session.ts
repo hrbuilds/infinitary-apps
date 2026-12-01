@@ -918,7 +918,9 @@ class PiRollingSession implements ModelSession {
    * A user message reached the model's context. Agent state already holds
    * it and Pi persists it right after the listeners, so the tree's current
    * leaf is the entry it follows, and its read names the entry Pi saved it
-   * as once the listeners return - none where the save failed. The first
+   * as once the listeners return. A save that failed stops the prompt
+   * before its model request, so it reads nothing: the input never
+   * reached the model. The first
    * one of a prompt is the prompt itself; later ones are steers queued into
    * the running turn, each the oldest queued with its words, as Pi serves
    * its queue in order.
@@ -946,11 +948,12 @@ class PiRollingSession implements ModelSession {
       const saved = manager
         .getEntries()
         .find((entry) => entry.type === "message" && entry.message === message);
+      if (!saved) return;
       for (const listener of this.readListeners) {
         listener({
           type: "input_read",
           textSha256: item.textSha256,
-          ...(saved ? { entry: `id:${manager.getSessionId()}/${saved.id}` } : {}),
+          entry: `id:${manager.getSessionId()}/${saved.id}`,
           ...(order ? { order } : {}),
         });
       }
