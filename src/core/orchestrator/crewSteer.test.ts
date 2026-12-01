@@ -184,7 +184,9 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     await tick();
     expect(steers(h, h.taskId)).toEqual(["mid-turn"]);
     // The transcript reads the steer as sent where the session holds it, by its row.
-    expect(prompts(h, h.taskId)).toEqual([[promptDigest("count the long presses too")]]);
+    expect(prompts(h, h.taskId).map((noted) => noted?.map((note) => note.split(":")[0]))).toEqual([
+      [promptDigest("count the long presses too")],
+    ]);
   });
 
   it("answers a first mate steer with files before they cross, and wakes it when they cannot", async () => {
@@ -590,10 +592,9 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     expect(told.indexOf(`${GUIDANCE_MARK_WORDS} 1 `)).toBeLessThan(told.indexOf("Merge it"));
     expect(told.indexOf("Merge it")).toBeLessThan(told.indexOf(`${GUIDANCE_MARK_WORDS} 2 `));
     // Both rows are noted as carried by the one steer that delivered them.
-    expect(prompts(h, h.taskId).map((noted) => noted?.at(-1))).toEqual([
-      promptDigest(told),
-      promptDigest(told),
-    ]);
+    const [first, second] = prompts(h, h.taskId).map((noted) => noted?.at(-1));
+    expect(first?.split(":")[0]).toBe(promptDigest(told));
+    expect(second).toBe(first);
   });
 
   // The first mate's steer on the captain's turn wraps

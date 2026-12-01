@@ -86,7 +86,11 @@ describe("the Crewmate tab's first prompt, as the crew assembles it", () => {
     const line = h.tasks
       .timeline(taskId)
       .find((event) => event.kind === "steered" && event.actor === "captain");
-    expect(line?.data?.prompts).toContain(promptDigest(first));
+    expect(
+      (line?.data?.prompts as string[] | undefined)?.some((note) =>
+        note.startsWith(`${promptDigest(first)}:`),
+      ),
+    ).toBe(true);
     // Once that turn ends, the first mate sends the file's own words: they read only where sent.
     const repeat = "The Theme row sits under Layout.";
     crewmate.emit({ type: "turn_end", taskId });

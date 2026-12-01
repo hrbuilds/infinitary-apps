@@ -422,11 +422,15 @@ export class TaskEventStore {
   }
 
   /**
-   * The steers of lane rows `rows` were carried by the prompt or steer whose `promptDigest` is
-   * `prompt`: the Crewmate transcript reads them as sent there by that fact, never by their words.
+   * The steers of lane rows `rows` were carried by one delivery of the prompt or steer whose
+   * `promptDigest` is `prompt`: noted as that digest and the delivery's first row, so two
+   * deliveries of the same text stay two, and the Crewmate transcript reads them as sent there by
+   * that fact, never by their words. An attempt the session refused before it held it and its retry
+   * carry the same rows, so they share one note.
    */
   notePromptRows(taskId: string, rows: readonly number[], prompt: string): void {
     if (rows.length === 0) return;
+    const note = `${prompt}:${Math.min(...rows)}`;
     this.db
       .prepare(
         // i18n-exempt: SQL, never shown to a person
@@ -436,7 +440,7 @@ export class TaskEventStore {
            AND json_extract(data_json, '$.inboxId') IN (SELECT value FROM json_each(?))
            AND NOT EXISTS (SELECT 1 FROM json_each(coalesce(json_extract(data_json, '$.prompts'), '[]')) WHERE value = ?)`,
       )
-      .run(prompt, taskId, JSON.stringify(rows), prompt);
+      .run(note, taskId, JSON.stringify(rows), note);
   }
 
   /** A response request a message asked of the task its `ask` event names. */

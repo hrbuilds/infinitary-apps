@@ -446,12 +446,9 @@ function sentLines(
   // Where in the prompt a steer stands, each place read once, so two steers with the same words
   // (two lines of pictures or files alone) are two places, never one place twice.
   const taken = new Set<number>();
-  // The rows a turn noted for this very prompt are what it carried (`TaskService.notePromptRows`).
-  const digest = promptDigest(text);
-  const noted = steers.filter((steer) => {
-    const prompts = steer.data?.prompts;
-    return Array.isArray(prompts) && prompts.includes(digest);
-  });
+  // The rows a turn noted for this very prompt are what it carried (`TaskService.notePromptRows`):
+  // one delivery of its text, the first by its first row whose steers it has not all read yet.
+  const noted = deliveryOf(promptDigest(text), steers, delivered);
   const known = carriedKnown || noted.length > 0;
   const candidates = carriedKnown ? steers : known ? noted : steers;
   const fresh = known
@@ -504,6 +501,32 @@ function sentLines(
   });
 }
 
+/**
+ * The steers of the delivery a prompt with digest `digest` stands for, of those noted with it by
+ * its first row: the earliest not all read yet, so each of two deliveries of the same text reads
+ * its own; when every one was read, the latest, sent again.
+ */
+function deliveryOf(
+  digest: string,
+  steers: readonly TaskEvent[],
+  delivered: ReadonlySet<number>,
+): TaskEvent[] {
+  const groups = new Map<number, TaskEvent[]>();
+  for (const steer of steers) {
+    const prompts = steer.data?.prompts;
+    if (!Array.isArray(prompts)) continue;
+    for (const note of prompts) {
+      if (typeof note !== "string" || !note.startsWith(`${digest}:`)) continue;
+      const first = Number(note.slice(digest.length + 1));
+      groups.set(first, [...(groups.get(first) ?? []), steer]);
+    }
+  }
+  const order = [...groups.keys()].sort((a, b) => a - b).map((first) => groups.get(first) ?? []);
+  return (
+    order.find((group) => group.some((steer) => !delivered.has(steer.id))) ?? order.at(-1) ?? []
+  );
+}
+
 /** Where a steer's recorded text stands in a prompt from `from`, its files left out between. */
 function placeOf(
   prompt: string,
@@ -526,10 +549,12 @@ function placeOf(
     if (taken.has(start) || !allowed(start)) continue;
     const end = tail ? prompt.indexOf(tail, start + head.length) : start + head.length;
     if (end < 0) return undefined;
+    // A tail found twice may be quoted in the files before it: where they end is not known.
+    const ends = tail && prompt.includes(tail, end + 1) ? prompt.length : end;
     taken.add(start);
     return {
       start,
-      ...(split ? { files: [start + head.length, tail ? end : prompt.length] } : {}),
+      ...(split ? { files: [start + head.length, tail ? ends : prompt.length] } : {}),
     };
   }
   return undefined;

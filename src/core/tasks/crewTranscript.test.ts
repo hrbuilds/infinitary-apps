@@ -374,7 +374,7 @@ describe("the Crewmate tab's transcript", () => {
     const together = `${rendered}\n\n${firstmate}`;
     const noted = (event: TaskEvent): TaskEvent => ({
       ...event,
-      data: { ...event.data, prompts: [promptDigest(together)] },
+      data: { ...event.data, prompts: [`${promptDigest(together)}:1`] },
     });
     const told = steer(3, 25, firstmate, "tool");
     expect(read([claude.prompt(31, together)], [noted(line), noted(told)])).toEqual([
@@ -394,6 +394,95 @@ describe("the Crewmate tab's transcript", () => {
       { at: "u31", from: "captain", text: TYPED, queued: false },
       { at: "u31", from: "firstmate", text: firstmate, queued: false },
     ]);
+  });
+
+  // Two deliveries of the same text - two lines of pictures alone - each read their own line, by
+  // the delivery noted for each; a third the session refused never reads as sent.
+  it("reads each of two deliveries of the same text as its own line, and one the session refused as still waiting", () => {
+    const { dir, transcripts } = setup();
+    const text = renderWake(typedLine(""));
+    const pictured = (id: number, seconds: number): TaskEvent => {
+      const line = steer(id, seconds, typedLine(""), "crewmate-tab");
+      return {
+        ...line,
+        data: {
+          ...line.data,
+          inboxId: 10 + id,
+          prompts: [`${promptDigest(text)}:${10 + id}`],
+          pictures: [
+            {
+              id: `5f0c2a8e-4b1d-4c3e-9a77-1d2e3f4a5b6${id}`,
+              kind: "image",
+              name: `shot-${id}.png`,
+              mimeType: "image/png",
+              bytes: 70,
+              sha256: "a".repeat(64),
+              file: `0b6f9c1e-steer/${id}.png`,
+            },
+          ],
+        },
+      };
+    };
+    const events = [pictured(1, 20), pictured(2, 25), pictured(3, 40)];
+    writeFileSync(
+      join(dir, `${SESSION}.jsonl`),
+      jsonl([claude.prompt(1, BRIEF), claude.prompt(21, text), claude.prompt(31, text)]),
+    );
+    const sent = ofKind(transcripts.of(task(), events, false).lines, "sent");
+    expect(
+      sent.map(({ id, sent, queued }) => ({ at: id.split("#")[1], owner: sent?.owner.id, queued })),
+    ).toEqual([
+      { at: "u21", owner: 1, queued: false },
+      { at: "u31", owner: 2, queued: false },
+      { at: "3", owner: 3, queued: true },
+    ]);
+  });
+
+  // A reply's files may quote what follows them in the reply - its settings - so where they end is
+  // not known, and a later line the file quotes after that stays waiting.
+  it("keeps a later line a reply's file quotes after the reply's own settings waiting", () => {
+    const { dir, transcripts } = setup();
+    const later = "Move the toggle to the top";
+    const reply = (files: string): TypedWake => ({
+      facts: {
+        kind: "thread-reply",
+        card: { id: "card-t1-theme", title: "Where should the toggle go?", messageId: 3 },
+        words: TYPED,
+        files,
+        answers: [{ name: "place", values: ["layout"], labels: ["Under Layout"], changed: true }],
+      },
+    });
+    const bare = renderWake(reply("FILES"));
+    const settings = bare.slice(bare.indexOf("\nFILES") + "\nFILES".length).trim();
+    expect(settings).not.toBe("");
+    const files = `[attached file: plan.md]\n${settings}\n${renderWake(typedLine(later))}\n[truncated 0 more characters; full text: /temp/plan.md]`;
+    const wake = reply(files);
+    const prompt = renderWake(wake);
+    const filesAt = prompt.indexOf(`\n${files}`);
+    const base = steer(1, 20, wake, "thread");
+    const recorded: TaskEvent = {
+      ...base,
+      text: prompt.slice(0, filesAt) + prompt.slice(filesAt + 1 + files.length),
+      data: { ...base.data, filesAt },
+    };
+    const waiting = steer(2, 40, typedLine(later), "crewmate-tab");
+    writeFileSync(
+      join(dir, `${SESSION}.jsonl`),
+      jsonl([claude.prompt(1, BRIEF), claude.prompt(21, prompt)]),
+    );
+    const lines = transcripts.of(task(), [recorded, waiting], false).lines;
+    expect(
+      ofKind(lines, "sent").map(({ id, from, text, queued }) => ({
+        at: id.split("#")[1],
+        from,
+        text,
+        queued,
+      })),
+    ).toEqual([
+      { at: "u21", from: "captain", text: TYPED, queued: false },
+      { at: "2", from: "captain", text: later, queued: true },
+    ]);
+    expect(JSON.stringify(lines)).not.toContain("full text:");
   });
 
   // A prompt carrying a captain's files is read as
