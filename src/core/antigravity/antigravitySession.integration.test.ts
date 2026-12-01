@@ -250,6 +250,17 @@ describe("an Antigravity crewmate", () => {
       "Done: the tests pass.",
       "Second turn.",
     ]);
+    // Each read names the record entry that holds its turn's words, as the Crewmate transcript
+    // finds it.
+    const saved = readFileSync(path, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { id?: string; message?: { role?: string } })
+      .filter((entry) => entry.message?.role === "user");
+    expect(saved).toHaveLength(2);
+    expect(
+      run.events.flatMap((event) => (event.type === "input_read" ? [event.entry] : [])),
+    ).toEqual(saved.map((entry) => `id:${entry.id}`));
   });
 
   it("gives the account the Gemini models the program offered when a conversation opened", async () => {

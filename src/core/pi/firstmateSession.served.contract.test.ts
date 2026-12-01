@@ -62,8 +62,11 @@ describe("served state (R2 provenance)", () => {
       expect(session.servedState?.()).toBeUndefined();
 
       const reads: string[] = [];
+      const readAt: (string | undefined)[] = [];
       session.subscribe((event) => {
-        if (event.type === "input_read") reads.push(event.textSha256);
+        if (event.type !== "input_read") return;
+        reads.push(event.textSha256);
+        readAt.push(event.entry);
       });
       await session.prompt("turn one: chart a course");
       const first = session.servedState?.();
@@ -108,6 +111,12 @@ describe("served state (R2 provenance)", () => {
       expect(branch.length).toBeGreaterThanOrEqual(2);
       expect(second?.prompt?.prefix?.sha256).toBe(sha256(JSON.stringify(branch)));
       expect(second?.steers).toEqual([]);
+      // Each read names the entry its saved input follows, as the Crewmate transcript finds it.
+      expect(readAt).toEqual(
+        [first?.prompt?.entryId, second?.prompt?.entryId].map(
+          (id) => `after:${byId.get(id ?? "")?.parentId ?? ""}`,
+        ),
+      );
     } finally {
       await provider.close();
       rmSync(root, { recursive: true, force: true });

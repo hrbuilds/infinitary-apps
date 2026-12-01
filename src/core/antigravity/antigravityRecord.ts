@@ -78,8 +78,7 @@ export class AntigravityRecord {
     this.entry({ type: "custom", customType: CONTRACT_ENTRY, data: stamp });
   }
 
-  /** A prompt as the model received it. */
-  /** Writes the turn's words, answering the entry's id. */
+  /** A prompt as the model received it; answers its entry's id. */
   user(text: string, images?: readonly SessionImage[]): string {
     this.flush();
     const content: Entry[] = [{ type: "text", text }];
