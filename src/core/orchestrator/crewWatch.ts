@@ -627,7 +627,7 @@ export class CrewWatch {
       );
     const title =
       this.core.tasks.get(taskId)?.title ?? this.core.options.tasks.get(taskId)?.title ?? taskId;
-    const excerpt = capWithOverflow(laneText(rows), "escalate-guidance");
+    const excerpt = capWithOverflow(laneText(rows.map(withoutFiles)), "escalate-guidance");
     this.core.options.broadcastEvent({
       type: "firstmate_note",
       text: `Guidance for "${title}" could not be delivered after ${INBOX_ATTEMPT_MAX} attempts.`,

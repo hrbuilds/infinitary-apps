@@ -540,23 +540,28 @@ export function mapGuidance(facts: WakeFacts, map: (inner: WakeFacts) => WakeFac
   return map(facts);
 }
 
+/** What stands in for the captain's text files where a lane row is quoted outside its lane. */
+// i18n-exempt: served to the first mate and kept in an English-only timeline note
+export const FILES_LEFT_OUT =
+  "[The captain attached text files here; only the crewmate's own copy holds them.]";
+
 /**
- * A lane row as a person may read it on the task's record: the captain's message without the
- * text files that rode it, whose start and full-copy path are only the crewmate's to read.
+ * A lane row as it is quoted outside its lane - on the task's record, or to the first mate: the
+ * captain's message saying it carried text files, without their start or full-copy path, which
+ * stay on the row for its crewmate alone.
  */
 export function withoutFiles(row: InboxRow): InboxRow {
   if (!row.facts) return row;
   return {
     ...row,
     facts: mapGuidance(row.facts, (inner) => {
-      if ((inner.kind === "crewmate-tab-line" || inner.kind === "thread-reply") && inner.files) {
-        const { files: _files, ...rest } = inner;
-        return rest;
-      }
-      if (inner.kind === "card-choice" && inner.choice.carried?.files) {
-        const { files: _files, ...carried } = inner.choice.carried;
-        return { ...inner, choice: { ...inner.choice, carried } };
-      }
+      if ((inner.kind === "crewmate-tab-line" || inner.kind === "thread-reply") && inner.files)
+        return { ...inner, files: FILES_LEFT_OUT };
+      if (inner.kind === "card-choice" && inner.choice.carried?.files)
+        return {
+          ...inner,
+          choice: { ...inner.choice, carried: { ...inner.choice.carried, files: FILES_LEFT_OUT } },
+        };
       return inner;
     }),
   };

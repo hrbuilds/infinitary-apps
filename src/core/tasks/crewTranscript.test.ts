@@ -523,6 +523,63 @@ describe("the Crewmate tab's transcript", () => {
     }
   });
 
+  // INF-8057's seventh review of INF-7874 part 2: the brief's receipt marks where the brief ends,
+  // so a brief that quotes a captain message's opening or the words of a later steer reads whole,
+  // as before, and only a message after it is matched as a steer.
+  it("reads the brief to its receipt's end, and matches steers only after it", () => {
+    const { dir, transcripts } = setup();
+    const opening = renderWake(typedLine("x")).split("\n")[0] ?? "";
+    const later = "Run the meter test once more";
+    const brief = `${BRIEF}\nThe user's words, verbatim: "${opening}" and "${later}"`;
+    const directions = "Standing directions: keep the meter honest.";
+    const briefed: TaskEvent = {
+      id: 1,
+      taskId: "t1",
+      at: T0,
+      actor: "host",
+      kind: "briefed",
+      text: brief,
+      data: null,
+      ref: null,
+      feed: false,
+    };
+    const files =
+      "[attached file: plan.md]\nThe Theme row sits under Layout.\n[truncated 0 more characters; full text: /temp/plan.md]";
+    const line: TypedWake = { facts: { kind: "crewmate-tab-line", words: TYPED, files } };
+    const rendered = renderWake(line);
+    const filesAt = rendered.indexOf(`\n${files}`);
+    const tabLine: TaskEvent = {
+      ...steer(2, 1, line, "crewmate-tab"),
+      text: rendered.slice(0, filesAt) + rendered.slice(filesAt + 1 + files.length),
+      data: { via: "crewmate-tab", outcome: "recorded-held", filesAt, words: replyWordsSpan(line) },
+    };
+    const firstmate = steer(3, 30, later, "tool");
+
+    // An ordinary first prompt: the brief and the turn's directions, then a later steer.
+    writeFileSync(
+      join(dir, `${SESSION}.jsonl`),
+      jsonl([claude.prompt(1, `${brief}\n\n${directions}`), claude.prompt(31, later)]),
+    );
+    let lines = transcripts.of(task(), [briefed, firstmate], false).lines;
+    expect(ofKind(lines, "brief").map(({ text }) => text)).toEqual([`${brief}\n\n${directions}`]);
+    expect(ofKind(lines, "sent").map(({ from, text }) => ({ from, text }))).toEqual([
+      { from: "firstmate", text: later },
+    ]);
+
+    // A first prompt the brief shares with a captain's line and its files.
+    const shared = setup();
+    writeFileSync(
+      join(shared.dir, `${SESSION}.jsonl`),
+      jsonl([claude.prompt(1, `${brief}\n\n${rendered}\n\n${directions}`)]),
+    );
+    lines = shared.transcripts.of(task(), [briefed, tabLine], false).lines;
+    expect(ofKind(lines, "brief").map(({ text }) => text)).toEqual([brief]);
+    expect(ofKind(lines, "sent").map(({ from, text }) => ({ from, text }))).toEqual([
+      { from: "captain", text: TYPED },
+    ]);
+    expect(JSON.stringify(lines)).not.toContain("full text:");
+  });
+
   it("shows what the session holds as the Claude client's own file and the app's copy of it stand in for each other", () => {
     // Wired as the app wires it (services.ts): the resolver reads the
     // client's own file while it holds more than the app's copy, else the

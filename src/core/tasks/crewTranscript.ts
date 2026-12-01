@@ -33,6 +33,7 @@ import {
 } from "../storage/sessionReader";
 import type { TaskEvent } from "../storage/taskEventStore";
 import type { TaskRecord } from "../storage/taskRecords";
+import { briefEndIn } from "./briefReceipt";
 import { actionText } from "./crewActions";
 
 type JsonRecord = Record<string, unknown>;
@@ -111,6 +112,7 @@ export class CrewTranscripts {
       steers,
       stops,
       closed,
+      events.find((event) => event.kind === "briefed"),
     );
     const earlier = Math.max(0, lines.length - CREW_TRANSCRIPT_LINES_MAX);
     const transcript: CrewTranscript = {
@@ -236,6 +238,9 @@ export class CrewLiveText {
 
 type SessionEntries = { file: string; entries: readonly JsonRecord[] };
 
+/** The first prompt's `briefed` receipt, as `TaskService.recordBrief` kept it; null when none was. */
+type BriefReceipt = { text: string; data: unknown } | null;
+
 /** The lines of a crewmate's sessions, oldest first, with what its record says about them. */
 export function transcriptLines(
   sessions: readonly SessionEntries[],
@@ -243,6 +248,7 @@ export function transcriptLines(
   steers: readonly TaskEvent[],
   stops: readonly TaskEvent[],
   closed: boolean,
+  briefReceipt?: TaskEvent,
 ): CrewLine[] {
   const lines: CrewLine[] = [];
   const calls = new Map<string, Extract<CrewLine, { kind: "tool" }>>();
@@ -250,6 +256,10 @@ export function transcriptLines(
   /** The newest time a prompt reached the crewmate: a later steer is still on its way. */
   let lastPrompt = Number.NEGATIVE_INFINITY;
   let briefed = false;
+  // The first prompt is the brief; its receipt, when kept, says where the brief ends in it.
+  const receipt: BriefReceipt = briefReceipt
+    ? { text: briefReceipt.text, data: briefReceipt.data }
+    : null;
   let clock = 0;
   for (const { file, entries } of sessions) {
     entries.forEach((entry, index) => {
@@ -270,7 +280,7 @@ export function transcriptLines(
         const text = textOf(message.content).trim();
         if (!text || CLIENT_INTERRUPT_NOTICE.test(text)) return;
         lastPrompt = Math.max(lastPrompt, at);
-        lines.push(...sentLines(id, at, text, steers, delivered, !briefed));
+        lines.push(...sentLines(id, at, text, steers, delivered, briefed ? undefined : receipt));
         briefed = true;
         return;
       }
@@ -364,8 +374,34 @@ function sentLines(
   text: string,
   steers: readonly TaskEvent[],
   delivered: Set<number>,
-  brief: boolean,
+  brief?: BriefReceipt,
 ): CrewLine[] {
+  if (brief) {
+    // The receipt marks the brief's end: what follows is matched as any later prompt is, and
+    // nothing inside the brief is read as a steer.
+    const end = briefEndIn(text, brief.text, brief.data);
+    if (end !== undefined) {
+      // What the turn added after the brief, such as the project's directions, stays with it, up
+      // to the first message the lane sent with it: a steer's words or a captain's message.
+      const rest = text.slice(end);
+      const cuts = [
+        ...CAPTAIN_MESSAGE_OPENINGS,
+        ...steers
+          .filter((steer) => !delivered.has(steer.id))
+          .map(steerHead)
+          .filter(Boolean),
+      ]
+        .map((start) => rest.indexOf(start))
+        .filter((start) => start >= 0);
+      const cut = end + (cuts.length > 0 ? Math.min(...cuts) : rest.length);
+      const shown = redactObserveText(text.slice(0, cut)).trim();
+      const after = text.slice(cut);
+      return [
+        ...(shown ? [{ kind: "brief" as const, id, at, text: bounded(shown) }] : []),
+        ...(after.trim() ? sentLines(`${id}#sent`, at, after, steers, delivered) : []),
+      ];
+    }
+  }
   // The record keeps a steer's text as `TaskTurns.recordSteer` wrote it - outside words noted,
   // then redacted - so it is found in the prompt written the same way.
   const prompt = redactObserveText(withoutOutsideWords(text, at));
@@ -388,7 +424,7 @@ function sentLines(
     return false;
   };
   const fresh = steers.filter((steer) => !delivered.has(steer.id) && carries(true)(steer));
-  if (brief) {
+  if (brief !== undefined) {
     // The brief reads as it was sent, outside words included, up to the first message after it: a
     // steer it carries, or any captain's message, matched or not, whose files follow its opening.
     const sent = redactObserveText(text);

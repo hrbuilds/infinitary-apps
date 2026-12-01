@@ -36,7 +36,7 @@ import { HANDOVER_IN_DIR_NAME, handoverFileName, keepHandoverFiles } from "../ta
 import { seedTask } from "../tasks/seedTask";
 import { TaskService } from "../tasks/taskService";
 import { BACKLOG_STEER_LINE } from "./crewTurns";
-import { GUIDANCE_MARK_WORDS, renderWake } from "./wakes";
+import { FILES_LEFT_OUT, GUIDANCE_MARK_WORDS, renderWake } from "./wakes";
 
 fakeCrewTimersEachTest();
 
@@ -642,10 +642,10 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     expect(h.tasks.get(h.taskId)?.delivery?.mergeAuthorization?.status).toBe("revoked");
   });
 
-  // INF-8057's sixth review of INF-7874 part 2: a task that ends before a line with a file
-  // reaches its crewmate says so on its record with the captain's words, never the file's start
-  // or where its full copy is.
-  it("says a line with a file was never delivered without the file's text or path", async () => {
+  // INF-8057's sixth and seventh reviews of INF-7874 part 2: a line with a file that never reaches
+  // its crewmate is quoted on the task's record, and to the first mate once set aside, with the
+  // captain's words and that a file rode them, never the file's start or where its full copy is.
+  it("quotes a line with a file outside its lane without the file's text or path", async () => {
     const h = await running();
     initOverflowDir(scratchDir("infinitary-crew-steer-undelivered-"));
     h.crewmate.steer.mockRejectedValue(new Error("The turn did not take the steer."));
@@ -668,6 +668,20 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     expect(note?.text).toContain("the task closed first");
     expect(note?.text).not.toContain("The Theme row sits under Layout.");
     expect(note?.text).not.toContain("full text:");
+    expect(note?.text).toContain(FILES_LEFT_OUT);
+
+    // Its retries spent, the line is set aside: the first mate hears it without the file either,
+    // and the file stays on the line's own row.
+    for (let hour = 1; hour <= 4; hour += 1)
+      await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now() + hour * 3_600_000);
+    const setAside = h.ops.find((line) => line.includes("Keep the toggle reachable"));
+    expect(setAside).toBeDefined();
+    expect(setAside).toContain(FILES_LEFT_OUT);
+    expect(setAside).not.toContain("The Theme row sits under Layout.");
+    expect(setAside).not.toContain("full text:");
+    expect(renderWake(h.inbox.allFor(h.taskId)[0] ?? "")).toContain(
+      "The Theme row sits under Layout.",
+    );
   });
 
   // INF-8057's review of INF-7874 part 2: a file given in the Crewmate tab's box or a card reply

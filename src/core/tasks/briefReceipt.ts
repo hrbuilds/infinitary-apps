@@ -90,3 +90,20 @@ export function expandBrief(
   }
   return served;
 }
+
+/**
+ * Where the brief a receipt served ends in the prompt that carried it, past its last copied
+ * report: the receipt's text after that report's stand-in, or all of it, is the prompt's text
+ * as sent. Undefined when the prompt does not hold it, or the brief ends in a report.
+ */
+export function briefEndIn(prompt: string, text: string, data: unknown): number | undefined {
+  const parsed = receiptDataSchema.safeParse(data);
+  const refs = parsed.success ? parsed.data.reports : [];
+  const head = text.slice(0, Math.min(text.length, ...refs.map((ref) => ref.at)));
+  const tail = text.slice(Math.max(0, ...refs.map((ref) => ref.at + ref.length)));
+  if (!tail.trim()) return undefined;
+  const start = head ? prompt.indexOf(head) : 0;
+  if (start < 0) return undefined;
+  const at = refs.length === 0 ? start : prompt.indexOf(tail, start + head.length);
+  return at < 0 ? undefined : at + tail.length;
+}
