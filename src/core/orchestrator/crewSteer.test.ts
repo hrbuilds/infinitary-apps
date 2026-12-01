@@ -909,12 +909,18 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now() + 20 * 3_600_000);
     expect(h.crewmate.steer.mock.calls.length).toBe(steered + 1);
     const resent = String(h.crewmate.steer.mock.lastCall?.[0]);
-    expect(resent).toContain(`${GUIDANCE_MARK_WORDS} 4 `);
-    expect(resent.indexOf("Like this")).toBeLessThan(resent.indexOf(`${GUIDANCE_MARK_WORDS} 5 `));
-    expect(resent.indexOf("Keep it narrow")).toBeLessThan(
-      resent.indexOf(`${GUIDANCE_MARK_WORDS} 6 `),
-    );
-    expect(resent.indexOf("Keep it narrow")).toBeLessThan(resent.indexOf("How is it going?"));
+    // Marks 4, 5 and 6, each line before its mark, then the first mate's message.
+    const places = [
+      "Use the short name",
+      `${GUIDANCE_MARK_WORDS} 4 `,
+      "Like this",
+      `${GUIDANCE_MARK_WORDS} 5 `,
+      "Keep it narrow",
+      `${GUIDANCE_MARK_WORDS} 6 `,
+      "How is it going?",
+    ].map((words) => resent.indexOf(words));
+    expect(places.every((place) => place >= 0)).toBe(true);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
     expect(declare(5).read).toBe(true);
     expect(holding()).toBe(6);
     expect(declare(6).read).toBe(true);
@@ -939,6 +945,17 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     expect(sent).toContain(`${GUIDANCE_MARK_WORDS} 2 `);
     expect(sent.indexOf("Like this")).toBeGreaterThanOrEqual(0);
     expect(sent.indexOf("Like this")).toBeLessThan(sent.indexOf("How is it going?"));
+  });
+
+  it("sends a due lower mark past the lane's selection limit first, ahead of the higher marks filling it", async () => {
+    const h = await running();
+    for (let mark = 2; mark <= 51; mark += 1)
+      h.inbox.enqueue(h.taskId, withGuidanceMark(`Line ${mark}`, mark));
+    h.inbox.enqueue(h.taskId, withGuidanceMark("Line 1", 1));
+    const due = h.supervisor.facts.deliverableRows(h.taskId, Date.now());
+    expect(due.map((row) => guidanceMarkOf(row.facts))).toEqual(
+      Array.from({ length: 51 }, (_, index) => index + 1),
+    );
   });
 
   // An approval saved without the marks before it, as one from an older version is, numbers from 1

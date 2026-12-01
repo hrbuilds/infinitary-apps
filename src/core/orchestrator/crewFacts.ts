@@ -52,6 +52,17 @@ export function isStandingNotice(row: InboxRow): boolean {
 }
 
 /** A marked lane row's guidance mark. */
+/** Whether a lane row is due as `InboxStore.pending` selects one, its limit aside. */
+function dueNow(row: InboxRow, now: number): boolean {
+  return (
+    row.deliveredAt === null &&
+    row.escalatedAt === null &&
+    row.stuckAt === null &&
+    (row.nextAttemptAt === null || row.nextAttemptAt <= now) &&
+    row.attempts < INBOX_ATTEMPT_MAX
+  );
+}
+
 function markOf(row: InboxRow): number {
   return guidanceMarkOf(row.facts) ?? 0;
 }
@@ -85,52 +96,36 @@ export class CrewFacts {
 
   constructor(private readonly core: CrewCore) {}
 
-  /** The lane's due rows one turn or steer serves: as many, in order, as one model request's pictures allow. */
-  deliverableRows(taskId: string, now: number, through = Number.POSITIVE_INFINITY): InboxRow[] {
-    return oneRequestOfRows(this.dueRows(taskId, now).filter((row) => row.id <= through));
-  }
-
-  /**
-   * A send recorded its row on the task's lane: the task's next turns take it and every row before
-   * it, in the backlog or stopped too, and no row after it, until a stop or a move to the backlog
-   * (`revokeSends`). Kept by task, so a hand-over's wait or a reopened conversation keeps the bound
-   * the send set, never a newer one.
-   */
-  admit(taskId: string, rowId: number): void {
-    this.sendBounds.set(taskId, Math.max(rowId, this.sendBounds.get(taskId) ?? rowId));
-  }
-
-  revokeSends(taskId: string): void {
-    this.sendBounds.delete(taskId);
-  }
-
-  /** The newest row a send let through (`admit`), while a row up to it is still due. */
-  admitted(taskId: string): number | undefined {
-    const through = this.sendBounds.get(taskId);
-    if (through === undefined) return undefined;
-    const due = this.dueRows(taskId, this.core.now());
-    return due.some((row) => row.id <= through) ? through : undefined;
-  }
-
-  private dueRows(taskId: string, now: number): InboxRow[] {
-    const rows = this.core.options.inbox.pending(taskId, now, { maxAttempts: INBOX_ATTEMPT_MAX });
+  deliverableRows(taskId: string, now: number): InboxRow[] {
+    const pending = this.core.options.inbox.pending(taskId, now, {
+      maxAttempts: INBOX_ATTEMPT_MAX,
+    });
     // A captain's guidance mark is read in the order of its marks, which a declaration clears
     // through: marked rows wait behind a lower mark the conversation has not taken, so the
     // crewmate never declares a newer mark first and leaves an older one unread. A row the first
     // mate's message put back carries a new mark under its old row, so the rows recorded after
-    // it - that message among them - wait with it and arrive behind it.
-    const due = new Set(rows.map((row) => row.id));
+    // it - that message among them - wait with it and arrive behind it, and the marked rows go
+    // out in mark order in the places marked rows hold. A due marked row past the pending
+    // selection's limit joins it, or higher marks filling the selection would hold it forever.
     const marked = this.unreadMarks(taskId);
+    const listed = new Set(pending.map((row) => row.id));
+    const rows = [...pending, ...marked.filter((row) => !listed.has(row.id) && dueNow(row, now))];
+    const due = new Set(rows.map((row) => row.id));
     const holding = marked.find((row) => !due.has(row.id));
-    if (!holding) return this.served(taskId, rows);
-    const held = markOf(holding);
-    const putBack = marked.find((row) => markOf(row) > held && row.id < holding.id);
+    const held = holding ? markOf(holding) : Number.POSITIVE_INFINITY;
+    const putBack = holding && marked.find((row) => markOf(row) > held && row.id < holding.id);
+    const chosen = rows.filter((row) => {
+      const mark = guidanceMarkOf(row.facts);
+      return mark === undefined ? !putBack || row.id < putBack.id : mark < held;
+    });
+    const inOrder = chosen
+      .filter((row) => guidanceMarkOf(row.facts) !== undefined)
+      .sort((a, b) => markOf(a) - markOf(b));
     return this.served(
       taskId,
-      rows.filter((row) => {
-        const mark = guidanceMarkOf(row.facts);
-        return mark === undefined ? !putBack || row.id < putBack.id : mark < held;
-      }),
+      chosen.map((row) =>
+        guidanceMarkOf(row.facts) === undefined ? row : (inOrder.shift() as InboxRow),
+      ),
     );
   }
 
