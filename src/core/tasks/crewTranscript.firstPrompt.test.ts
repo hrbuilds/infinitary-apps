@@ -16,6 +16,7 @@ import {
   tick,
 } from "../../../tests/helpers/crewHarness";
 import { deferred } from "../../../tests/helpers/deferred";
+import { failTurn } from "../../../tests/helpers/idleLadderHarness";
 import { scratchDir } from "../../../tests/helpers/scratchDirs";
 import { initOverflowDir } from "../overflow";
 import type { TaskEvent } from "../storage/taskEventStore";
@@ -28,7 +29,7 @@ const TYPED = "Keep the toggle reachable with Tab too";
 const SESSION = "5a1d2c3e-0f00-4bcd-8e11-2a6f0c9d7b10";
 
 describe("the Crewmate tab's first prompt, as the crew assembles it", () => {
-  it("reads the brief and its turn's context apart from a captain's line whose file quotes that context, reading the brief back only when it moved", async () => {
+  it("reads the brief and its turn's context apart from a captain's line whose file quotes that context, when the prompt the session holds is a retry, reading the brief back only when it moved", async () => {
     initOverflowDir(scratchDir("infinitary-crew-first-prompt-overflow-"));
     const crewmate = fakeCrewmate();
     const h = setup(crewmate);
@@ -43,7 +44,7 @@ describe("the Crewmate tab's first prompt, as the crew assembles it", () => {
     install.resolve({ outcome: "skipped" });
     await tick();
     expect(crewmate.promptCalls).toEqual([]);
-    // The receipt holds no prompt's context yet, as one kept before receipts held them.
+    // The receipt holds no prompt's context yet.
     const receipt = () => h.tasks.timeline(taskId).find((event) => event.kind === "briefed");
     expect(receipt()?.data?.contexts).toBeUndefined();
 
@@ -59,10 +60,21 @@ describe("the Crewmate tab's first prompt, as the crew assembles it", () => {
     ).toEqual({ ok: true });
     await h.supervisor.watch.sweepInbox(Date.now());
     await vi.waitFor(() => expect(crewmate.promptCalls).toHaveLength(1));
-    const first = crewmate.promptCalls[0] ?? "";
+    // Its provider refuses that first attempt, and a second request is pending by the time the
+    // crew sends the brief and the line again: the prompt the session holds adds a longer context.
+    const later = "Is the toggle on the Layout page?";
+    h.inbox.markDelivered([h.inbox.requestResponse(taskId, later).inboxId]);
+    await failTurn(crewmate, taskId);
+    const due = Math.max(...h.inbox.allFor(taskId).map((row) => row.nextAttemptAt ?? 0));
+    vi.setSystemTime(due);
+    await h.supervisor.watch.sweepInbox(due);
+    await vi.waitFor(() => expect(crewmate.promptCalls).toHaveLength(2));
+    const [refused = "", first = ""] = crewmate.promptCalls;
+    expect(refused).not.toContain(later);
+    expect(first).toContain(later);
     expect(first).toContain("The Theme row sits under Layout.");
     expect(first.lastIndexOf(question)).toBeGreaterThan(first.indexOf(TYPED));
-    expect(Object.keys(receipt()?.data?.contexts ?? {})).toHaveLength(1);
+    expect(Object.keys(receipt()?.data?.contexts ?? {})).toHaveLength(2);
 
     const root = scratchDir("infinitary-crew-first-prompt-");
     const dir = join(root, taskId, "sessions");
@@ -88,6 +100,11 @@ describe("the Crewmate tab's first prompt, as the crew assembles it", () => {
     expect(brief).toHaveLength(1);
     expect(brief[0]).toContain("add a Theme toggle to Settings");
     expect(brief[0]).toContain(question);
+    expect(brief[0]).toContain(later);
+    // The whole context the held prompt added reads with the brief, its opening included.
+    expect(brief[0]).toContain(
+      `Pending response requests (also readable with tasks key ${record.key} after context loss):`,
+    );
     expect(of("sent").map(({ from, text }) => ({ from, text }))).toEqual([
       { from: "captain", text: TYPED },
     ]);

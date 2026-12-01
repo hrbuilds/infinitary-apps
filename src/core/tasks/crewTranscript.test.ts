@@ -547,7 +547,8 @@ describe("the Crewmate tab's transcript", () => {
       { taskId: "plan", eventId: report?.id ?? 0, text: spec },
       tail,
     ];
-    tasks.recordBrief("t1", parts);
+    const row = 7;
+    tasks.recordBrief("t1", parts, row);
     const brief = briefText(parts);
     expect(tasks.timeline("t1").find((event) => event.kind === "briefed")?.text).not.toContain(
       "A clause kept word for word.",
@@ -569,10 +570,6 @@ describe("the Crewmate tab's transcript", () => {
     expect(directions).toContain(later);
     // Each turn that serves the brief keeps how long the context it added after the lane was.
     const context = `\n\n${directions}`.length;
-    // An attempt the session refused before it held it added no directions; each prompt the
-    // session holds is read by its own context.
-    tasks.notePromptContext("t1", brief, 0);
-    tasks.notePromptContext("t1", `${brief}\n\n${directions}`, context);
     const files =
       "[attached file: plan.md]\nThe Theme row sits under Layout.\n[truncated 0 more characters; full text: /temp/plan.md]";
     const line: TypedWake = { facts: { kind: "crewmate-tab-line", words: TYPED, files } };
@@ -605,14 +602,26 @@ describe("the Crewmate tab's transcript", () => {
       via: "tool",
     });
 
-    // An ordinary first prompt: the brief and the turn's directions, then the later steer.
-    let lines = read([claude.prompt(1, `${brief}\n\n${directions}`), claude.prompt(31, later)]);
-    expect(ofKind(lines, "brief").map(({ text }) => text)).toEqual([
-      redactObserveText(`${brief}\n\n${directions}`),
-    ]);
-    expect(ofKind(lines, "sent").map(({ from, text }) => ({ from, text }))).toEqual([
-      { from: "firstmate", text: later },
-    ]);
+    // An ordinary first prompt: the brief and the turn's directions, then the later steer. Read
+    // once as sent before receipts kept lengths, then with an attempt the session refused before
+    // it held it - no directions - and the prompt it holds, each kept by its own rows' brief row.
+    const ordinary = () => {
+      const lines = read([claude.prompt(1, `${brief}\n\n${directions}`), claude.prompt(31, later)]);
+      expect(ofKind(lines, "brief").map(({ text }) => text)).toEqual([
+        redactObserveText(`${brief}\n\n${directions}`),
+      ]);
+      expect(ofKind(lines, "sent").map(({ from, text }) => ({ from, text }))).toEqual([
+        { from: "firstmate", text: later },
+      ]);
+    };
+    ordinary();
+    tasks.notePromptContext("t1", [row], brief, 0);
+    tasks.notePromptContext("t1", [row], `${brief}\n\n${directions}`, context);
+    ordinary();
+    // A later prompt that repeats the brief without its row keeps nothing.
+    const kept = () => tasks.timeline("t1").find((event) => event.kind === "briefed")?.data;
+    tasks.notePromptContext("t1", [row + 1], `${brief}\n\n${later}`, 0);
+    expect(Object.keys((kept()?.contexts ?? {}) as object)).toHaveLength(2);
 
     // A first prompt the brief shares with a captain's line and its files, the later steer not
     // yet sent: the line reads as the captain's, and the steer is not read as sent.
@@ -626,8 +635,8 @@ describe("the Crewmate tab's transcript", () => {
       outcome: "recorded-held",
       via: "crewmate-tab",
     });
-    tasks.notePromptContext("t1", `${brief}\n\n${rendered}\n\n${directions}`, context);
-    lines = read([claude.prompt(1, `${brief}\n\n${rendered}\n\n${directions}`)]);
+    tasks.notePromptContext("t1", [row], `${brief}\n\n${rendered}\n\n${directions}`, context);
+    const lines = read([claude.prompt(1, `${brief}\n\n${rendered}\n\n${directions}`)]);
     expect(ofKind(lines, "brief").map(({ text }) => text)).toEqual([
       redactObserveText(`${brief}\n\n${directions}`),
     ]);

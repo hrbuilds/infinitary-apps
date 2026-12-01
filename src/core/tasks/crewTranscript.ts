@@ -408,22 +408,22 @@ function sentLines(
     // that rode with it follow it, and the context its turn added follows them, as long as the
     // receipt kept for this very prompt says: only the messages between are matched as steers, and
     // the context reads with the brief. A prompt the receipt kept no length for - one sent before
-    // receipts kept it - reads what follows the brief as an unreceipted first prompt does, so a
-    // file a message carries never reads as the brief.
+    // receipts kept it - reads as the brief up to the first captain's message after it, whole when
+    // none rode with it, and from there only the captain's lines are matched: those carry files,
+    // and the context after them can repeat a later first-mate message's words.
     const start = text.indexOf(brief.text);
     if (start >= 0) {
       const end = start + brief.text.length;
       const length = brief.contexts[promptDigest(text)];
       if (typeof length !== "number") {
-        const after = sentLines(`${id}#sent`, at, text.slice(end), steers, delivered, null);
-        const head = after[0]?.kind === "brief" ? after.shift() : undefined;
-        const tail = head?.kind === "brief" ? head.text : "";
-        const shown = [redactObserveText(text.slice(0, end)).trim(), tail]
-          .filter(Boolean)
-          .join("\n\n");
+        const cuts = CAPTAIN_MESSAGE_OPENINGS.map((opening) => text.indexOf(opening, end));
+        const cut = Math.min(...cuts.filter((at) => at >= 0));
+        const lane = Number.isFinite(cut) ? text.slice(cut) : "";
+        const shown = redactObserveText(lane ? text.slice(0, cut) : text).trim();
+        const captain = steers.filter((steer) => steer.actor === "captain");
         return [
           ...(shown ? [{ kind: "brief" as const, id, at, text: bounded(shown) }] : []),
-          ...after,
+          ...(lane ? sentLines(`${id}#sent`, at, lane, captain, delivered) : []),
         ];
       }
       const context = Math.max(end, text.length - length);

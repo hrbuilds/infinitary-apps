@@ -915,8 +915,14 @@ export class TaskService {
    * reference to its event where that is smaller (`./briefReceipt.ts`);
    * `servedBrief` reads it back whole.
    */
-  recordBrief(id: string, brief: readonly BriefPart[]): void {
+  recordBrief(id: string, brief: readonly BriefPart[], row?: number): void {
     const { text, refs } = compactBrief(brief);
+    // The lane row that carries the brief - the first turn's leading row, as `Starts` mints it - so
+    // a turn knows it serves the brief by its rows alone.
+    const data = {
+      ...(refs.length > 0 ? { reports: refs } : {}),
+      ...(row !== undefined ? { row } : {}),
+    };
     const run = this.writer.write(() => {
       this.writer.mustGet(id);
       this.writer.addEvent({
@@ -925,7 +931,7 @@ export class TaskService {
         actor: "host",
         kind: "briefed",
         text,
-        ...(refs.length > 0 ? { data: { reports: refs } } : {}),
+        ...(Object.keys(data).length > 0 ? { data } : {}),
         feed: false,
       });
     });
@@ -933,15 +939,18 @@ export class TaskService {
   }
 
   /**
-   * A prompt that serves the brief: how long what its turn added after the lane's messages is -
-   * directions, pending requests, a review assignment - kept on the receipt under that prompt's
-   * digest, so the Crewmate transcript reads that context with the brief, never as a message, and
-   * an attempt the session refused before it held it never speaks for the prompt it does hold.
+   * A prompt that serves the brief - one whose rows include the brief's own lane row: how long what
+   * its turn added after the lane's messages is - directions, pending requests, a review
+   * assignment - kept on the receipt under that prompt's digest, so the Crewmate transcript reads
+   * that context with the brief, never as a message, and an attempt the session refused before it
+   * held it never speaks for the prompt it does hold. A receipt that names no row, kept before
+   * receipts named it, takes no length: its transcript reads the first prompt file-safe instead.
    */
-  notePromptContext(id: string, prompt: string, length: number): void {
+  notePromptContext(id: string, rows: readonly number[], prompt: string, length: number): void {
     const run = this.writer.write(() => {
       const receipt = this.writer.events.latestOfKind(id, "briefed");
-      if (receipt && prompt.includes(this.servedBrief(receipt)))
+      const row = receipt?.data?.row;
+      if (receipt && typeof row === "number" && rows.includes(row))
         this.writer.events.setBriefContext(receipt.id, promptDigest(prompt), length);
     });
     run();

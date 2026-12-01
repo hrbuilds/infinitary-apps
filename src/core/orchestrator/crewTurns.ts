@@ -180,7 +180,7 @@ export class CrewTurns {
       this.core.sessions.finish(task, "cancelled");
       return;
     }
-    this.core.options.tasks.recordBrief(task.id, brief);
+    this.core.options.tasks.recordBrief(task.id, brief, inboxIds[0]);
     if (task.turn.takeStop()) {
       this.core.options.inbox.reparkUndelivered(task.turn.takeRows());
       const move = task.turn.rest("stopped");
@@ -302,7 +302,7 @@ export class CrewTurns {
       if (directions && conversation)
         task.directions = handedDirections(conversation, directions, served);
       this.noteKeptGuidance(task.id, ids, options.announce === true);
-      this.core.options.tasks.notePromptContext(task.id, served, served.length - lane);
+      this.core.options.tasks.notePromptContext(task.id, ids, served, served.length - lane);
       if (images?.length) await task.session?.prompt(served, images, order);
       else if (order) await task.session?.prompt(served, undefined, order);
       else await task.session?.prompt(served);
