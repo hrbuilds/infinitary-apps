@@ -170,6 +170,13 @@ const modelRefSchema = z.object({ provider: z.string().min(1), id: z.string().mi
 /** The most pictures one prompt or steer carries to a computer that runs work. */
 export const SESSION_IMAGES_MAX = 16;
 
+/**
+ * The most picture data, base64, one prompt or steer carries to a computer that runs work: the
+ * connection's 64 MiB frame (`CONNECTION_MAX_FRAME_BYTES`) less room for its words. One message's
+ * own four 5 MiB pictures fit; a batch of messages stops short of it.
+ */
+export const SESSION_IMAGES_ENCODED_MAX = 40 * 1024 * 1024;
+
 const sessionImageSchema = z.object({
   mimeType: z.string().min(1).max(64),
   data: z.string().min(1).max(PICTURE_DATA_MAX_CHARS),

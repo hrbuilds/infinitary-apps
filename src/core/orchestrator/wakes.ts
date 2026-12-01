@@ -151,6 +151,12 @@ type CarrierFacts =
       mark: number;
       /** The approval scope the mark was numbered under (`MergeAuthorization.guidance.scope`). */
       scope?: string;
+      /**
+       * Set when the first mate's message put this row back on the lane (`KeptApproval.resendStranded`):
+       * the newest lane row recorded before that message. Rows recorded after it - that message
+       * first - wait until the crewmate reads this one.
+       */
+      leads?: number;
     };
 
 /**
@@ -520,9 +526,13 @@ export function guidanceMarkOf(facts: WakeFacts | undefined): number | undefined
 /** The guidance mark a lane row's message carries, with the approval scope it was numbered under. */
 export function guidanceOf(
   facts: WakeFacts | undefined,
-): { mark: number; scope?: string } | undefined {
+): { mark: number; scope?: string; leads?: number } | undefined {
   if (facts?.kind === "kept-merge-guidance")
-    return { mark: facts.mark, ...(facts.scope !== undefined ? { scope: facts.scope } : {}) };
+    return {
+      mark: facts.mark,
+      ...(facts.scope !== undefined ? { scope: facts.scope } : {}),
+      ...(facts.leads !== undefined ? { leads: facts.leads } : {}),
+    };
   if (
     (facts?.kind === "attachments-kept" ||
       facts?.kind === "attachments-dropped" ||
@@ -534,10 +544,23 @@ export function guidanceOf(
   return undefined;
 }
 
-/** A lane row's message with its guidance mark, beneath the same wrappers, numbered anew. */
-export function remarkGuidance(facts: WakeFacts, mark: number, scope?: string): WakeFacts {
+/**
+ * A lane row's message with its guidance mark, beneath the same wrappers, numbered anew, and the
+ * row it now leads (`leads`).
+ */
+export function remarkGuidance(
+  facts: WakeFacts,
+  mark: number,
+  scope?: string,
+  leads?: number,
+): WakeFacts {
   if (facts.kind === "kept-merge-guidance")
-    return { ...facts, mark, ...(scope !== undefined ? { scope } : {}) };
+    return {
+      ...facts,
+      mark,
+      ...(scope !== undefined ? { scope } : {}),
+      ...(leads !== undefined ? { leads } : {}),
+    };
   if (
     (facts.kind === "attachments-kept" ||
       facts.kind === "attachments-dropped" ||
@@ -545,7 +568,7 @@ export function remarkGuidance(facts: WakeFacts, mark: number, scope?: string): 
       facts.kind === "responses-cancelled") &&
     typeof facts.guidance !== "string"
   )
-    return { ...facts, guidance: remarkGuidance(facts.guidance, mark, scope) } as WakeFacts;
+    return { ...facts, guidance: remarkGuidance(facts.guidance, mark, scope, leads) } as WakeFacts;
   return facts;
 }
 

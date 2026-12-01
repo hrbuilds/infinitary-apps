@@ -691,19 +691,22 @@ export class CrewSteer {
       // leaves no mark without its row and no row without its hold.
       const id = this.core.options.inbox.transaction(() => {
         // The first mate's message to a task whose lane set aside the captain's marked guidance
-        // puts those rows back ahead of it (`KeptApproval.resendStranded`).
-        if (given.actor === "firstmate")
+        // puts those rows back ahead of it (`KeptApproval.resendStranded`). Each row put back
+        // leads the rows recorded after it, this message first (`CrewFacts.deliverableRows`).
+        if (given.actor === "firstmate") {
+          const leads = this.core.options.inbox.newestId();
           this.core.settling.approvals.resendStranded(taskId, (row, mark, scope) => {
             const kept = this.core.options.inbox.get(row);
             if (!kept?.facts) return false;
             const back = this.core.options.inbox.putBack(row, {
-              facts: remarkGuidance(kept.facts, mark, scope),
+              facts: remarkGuidance(kept.facts, mark, scope, leads),
               ...(kept.ways ? { ways: kept.ways } : {}),
             });
             if (back) this.captainRows.add(row);
             recovered ||= back;
             return back;
           });
+        }
         const mark = guidance ? this.core.settling.approvals.holdForGuidance(taskId) : undefined;
         if (mark !== undefined) {
           const scope =

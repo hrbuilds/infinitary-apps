@@ -14,7 +14,7 @@ import {
   type RepoDelivery,
 } from "@shared/repos";
 import { cutText } from "@shared/textCut";
-import { SESSION_IMAGES_MAX } from "@shared/work";
+import { SESSION_IMAGES_ENCODED_MAX, SESSION_IMAGES_MAX } from "@shared/work";
 import { AttachmentUnavailableError, loadImages } from "../attachments";
 import { capWithOverflow } from "../overflow";
 import type { CrewStatusEntry } from "../pi/crewTools";
@@ -36,7 +36,7 @@ import type { AccountServeability } from "./idleLadder";
 import { blockedText, gateText } from "./intake";
 import type { PersonalBriefFacts } from "./intentBrief";
 import { reviewCoversHead, reviewPassesUnpushed } from "./reviewCarry";
-import { guidanceMarkOf, rowAttachments } from "./wakes";
+import { guidanceMarkOf, guidanceOf, rowAttachments } from "./wakes";
 import { deliverableOf } from "./workShape";
 
 /**
@@ -52,7 +52,6 @@ export function isStandingNotice(row: InboxRow): boolean {
   );
 }
 
-/** A marked lane row's guidance mark. */
 /** Whether a lane row is due as `InboxStore.pending` selects one, its limit aside. */
 function dueNow(row: InboxRow, now: number): boolean {
   return (
@@ -66,6 +65,11 @@ function dueNow(row: InboxRow, now: number): boolean {
 
 function markOf(row: InboxRow): number {
   return guidanceMarkOf(row.facts) ?? 0;
+}
+
+/** The newest row a put-back row leads past (`resendStranded`); infinity for any other row. */
+function leadsOf(row: InboxRow): number {
+  return guidanceOf(row.facts)?.leads ?? Number.POSITIVE_INFINITY;
 }
 
 /**
@@ -104,24 +108,26 @@ export class CrewFacts {
     // A captain's guidance mark is read in the order of its marks, which a declaration clears
     // through: marked rows wait behind a lower mark the conversation has not taken, so the
     // crewmate never declares a newer mark first and leaves an older one unread. A row the first
-    // mate's message put back carries a new mark under its old row, so the rows recorded after
-    // it - that message among them - wait with it and arrive behind it, and the marked rows go
-    // out in mark order in the places marked rows hold. A due marked row past the pending
-    // selection's limit joins it, or higher marks filling the selection would hold it forever.
-    // One delivery takes what one prompt or steer carries - the selection's limit of rows and the
-    // pictures a computer that runs work takes - as a prefix of that order, so what is left stays
-    // due behind what it follows.
+    // mate's message put back leads the rows recorded after it - that message first - so they
+    // wait while it does not go and arrive behind it, and the marked rows go out in mark order in
+    // the places marked rows hold. A due marked row past the pending selection's limit joins it,
+    // or higher marks filling the selection would hold it forever. One delivery takes what one
+    // prompt or steer carries - the selection's limit of rows, and the pictures and picture bytes
+    // a computer that runs work takes - as a prefix of that order, so what is left stays due
+    // behind what it follows.
     const marked = this.unreadMarks(taskId);
     const listed = new Set(pending.map((row) => row.id));
     const rows = [...pending, ...marked.filter((row) => !listed.has(row.id) && dueNow(row, now))];
     const due = new Set(rows.map((row) => row.id));
     const holding = marked.find((row) => !due.has(row.id));
     const held = holding ? markOf(holding) : Number.POSITIVE_INFINITY;
-    const putBack = holding && marked.find((row) => markOf(row) > held && row.id < holding.id);
-    const chosen = rows.filter((row) => {
-      const mark = guidanceMarkOf(row.facts);
-      return mark === undefined ? !putBack || row.id < putBack.id : mark < held;
-    });
+    const goes = new Set(
+      rows.filter((row) => (guidanceMarkOf(row.facts) ?? held) < held).map((row) => row.id),
+    );
+    const led = Math.min(...marked.filter((row) => !goes.has(row.id)).map(leadsOf));
+    const chosen = rows.filter((row) =>
+      guidanceMarkOf(row.facts) === undefined ? row.id <= led : goes.has(row.id),
+    );
     const inOrder = chosen
       .filter((row) => guidanceMarkOf(row.facts) !== undefined)
       .sort((a, b) => markOf(a) - markOf(b));
@@ -132,25 +138,31 @@ export class CrewFacts {
       ),
     );
     let pictures = 0;
+    let encoded = 0;
     const fits = served.findIndex((row, at) => {
-      pictures += rowAttachments([row]).length;
-      return at > 0 && (at >= INBOX_PENDING_LIMIT || pictures > SESSION_IMAGES_MAX);
+      const refs = rowAttachments([row]);
+      pictures += refs.length;
+      for (const ref of refs) encoded += Math.ceil(ref.bytes / 3) * 4;
+      return (
+        at > 0 &&
+        (at >= INBOX_PENDING_LIMIT ||
+          pictures > SESSION_IMAGES_MAX ||
+          encoded > SESSION_IMAGES_ENCODED_MAX)
+      );
     });
     return fits < 0 ? served : served.slice(0, fits);
   }
 
   /**
    * Whether lane row `id` waits behind guidance the conversation has not taken: a marked row
-   * behind a lower mark, or any row recorded after a put-back row (`deliverableRows`).
+   * behind a lower mark, or any row recorded after a row the first mate's message put back
+   * (`deliverableRows`).
    */
   markedBehind(taskId: string, id: number): boolean {
     const marked = this.unreadMarks(taskId);
     const own = marked.find((row) => row.id === id);
     if (own) return marked.some((other) => markOf(other) < markOf(own));
-    return marked.some(
-      (row) =>
-        row.id < id && marked.some((other) => markOf(other) < markOf(row) && other.id > row.id),
-    );
+    return marked.some((row) => id > leadsOf(row));
   }
 
   /**
