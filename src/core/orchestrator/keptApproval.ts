@@ -749,6 +749,7 @@ export class KeptApproval {
     const newest = Math.max(...unread.map((entry) => entry.mark));
     this.host.tasks.note(
       taskId,
+      // i18n-exempt: a timeline note, English-only like the approval's other notes
       `The captain's guidance (mark ${newest}) never reached its crewmate: the kept merge waits until the first mate puts it back on the task's lane.`,
       { news: true, feed: true, data: { mergeGuidance: { stranded: newest } } },
     );
@@ -783,6 +784,7 @@ export class KeptApproval {
     if (latest > guidance.latest)
       this.host.tasks.note(
         taskId,
+        // i18n-exempt: a timeline note, English-only like the approval's other notes
         `The captain's set-aside guidance went back on the task's lane (marks ${guidance.latest + 1}-${latest}): the kept merge waits until its crewmate declares them.`,
         { news: true, data: { mergeGuidance: { resent: latest - guidance.latest } } },
       );

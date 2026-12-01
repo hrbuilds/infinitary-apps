@@ -999,6 +999,7 @@ export class InboxStore {
   putBack(id: number, body: WakeBody): boolean {
     const row = this.db
       .prepare(
+        // i18n-exempt: SQL, never shown to a person
         "SELECT origin FROM inbox WHERE id = ? AND delivered_at IS NULL AND escalated_at IS NOT NULL",
       )
       .get(id) as { origin: string | null } | undefined;
@@ -1006,6 +1007,7 @@ export class InboxStore {
     this.changed();
     this.db
       .prepare(
+        // i18n-exempt: SQL, never shown to a person
         `UPDATE inbox SET payload = ?, content_hash = ?, attempts = 0, last_attempt_at = NULL,
            escalated_at = NULL, failures = 0, failing_since = NULL, next_attempt_at = NULL, cuts = 0,
            refusal = NULL, refusals = 0, stuck_at = NULL
