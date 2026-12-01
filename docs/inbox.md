@@ -108,7 +108,7 @@ What comes back is not always the newest: a conversation on another computer ref
   `FirstmateAgent.redeliverUndeliveredSteers` parks the captain's words the session gave back on the lane as theirs, and the drain serves them as the next turn.
   It finds each steer given back by the text it was sent as, oldest first, so a refused steer goes back even when a later one was read (the Antigravity seat's program can refuse one and take the next); text that matches none falls back to the newest steer still unmatched.
 - **A crewmate's lane.**
-  The runtime's `CrewTurn` owns its phase and the inbox batch each turn carries, including the rows and words of each live steer, and finds each steer the session gave back by its words (`CrewTurn.takeUnheard`); of two with the same words the newer is taken, and words that match none fall back to the newest steers still unmatched.
+  The runtime's `CrewTurn` owns its phase and the inbox batch each turn carries, including the rows and words of each live steer, and finds each steer the session gave back by its words among the steers its session has not said it read (`CrewTurn.takeUnheard`, `CrewTurn.noteHeard`); where more unread steers share the words than came back, all of them go back, so the crewmate may read one twice but never misses one, and words that match none fall back to the newest steers still unmatched.
   Those rows are re-parked, not acked (`InboxStore.reparkUndelivered`): due at once with the attempt given back, so the next turn reads them.
   A task that finishes re-parks them before it lists anything as never delivered.
 - **Known tail race.**

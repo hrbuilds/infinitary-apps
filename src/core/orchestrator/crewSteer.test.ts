@@ -52,7 +52,11 @@ import {
   GUIDANCE_MARK_WORDS,
   guidanceMarkOf,
   renderWake,
+  withGuidanceMark,
 } from "./wakes";
+
+const PIXEL =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HJ3AAAAAC0lEQVR42mNkAAIAAAoAAv/lxKUAAAAASUVORK5CYII=";
 
 fakeCrewTimersEachTest();
 
@@ -640,6 +644,86 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     if (read.type !== "input_read") throw new Error("not a read");
     h.crewmate.emit(read);
     expect(prompts(h, h.taskId)).toEqual([[], [inputNote(told, "id:u21")]]);
+  });
+
+  // Two pictures under one name, each its own line of no words: the first the computer that runs
+  // the work answered undelivered, the second the session read. The turn's end hands back only
+  // the first, by its picture.
+  it("hands back the unread one of two same-text picture lines at the turn's end, never the one read", async () => {
+    const h = await running();
+    const picture = (data: string) => ({
+      mimeType: "image/png" as const,
+      data,
+      name: "screen.png",
+    });
+    const before = picture(PIXEL);
+    const after = picture(`${PIXEL.slice(0, -4)}AAA=`);
+    await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "", { images: [before] });
+    await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "", { images: [after] });
+    await tick();
+    expect(steers(h, h.taskId)).toEqual(["mid-turn", "mid-turn"]);
+    const [first, second] = h.crewmate.steer.mock.calls;
+    const told = String(second?.[0]);
+    expect(String(first?.[0])).toBe(told);
+    h.crewmate.emit({
+      type: "input_read",
+      textSha256: sha256(told),
+      entry: "id:u21",
+      order: String(second?.[2]),
+    });
+    let left = [told];
+    h.crewmate.takeUndeliveredSteers = () => {
+      const taken = left;
+      left = [];
+      return taken;
+    };
+
+    const handed = h.crewmate.promptCalls.length;
+    h.crewmate.finishPrompt();
+    await vi.waitFor(() => expect(h.crewmate.promptCalls).toHaveLength(handed + 1));
+    expect(h.crewmate.promptImageCalls.at(-1)?.map((image) => image.data)).toEqual([before.data]);
+    h.crewmate.emit({
+      type: "input_read",
+      textSha256: sha256(String(h.crewmate.promptCalls.at(-1))),
+      entry: "id:u31",
+      order: h.crewmate.promptOrders.at(-1),
+    });
+    expect(prompts(h, h.taskId).map((notes) => notes?.map((note) => note.split("@")[1]))).toEqual([
+      ["id:u31"],
+      ["id:u21"],
+    ]);
+  });
+
+  // From an older computer that names no send, a read cannot say which of the two it took: both
+  // go back, so the crewmate may see one twice but never misses one.
+  it("hands back both same-text picture lines at the turn's end when no read named either", async () => {
+    const h = await running();
+    const picture = (data: string) => ({
+      mimeType: "image/png" as const,
+      data,
+      name: "screen.png",
+    });
+    const before = picture(PIXEL);
+    const after = picture(`${PIXEL.slice(0, -4)}AAA=`);
+    await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "", { images: [before] });
+    await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "", { images: [after] });
+    await tick();
+    const told = String(h.crewmate.steer.mock.calls[1]?.[0]);
+    h.crewmate.emit({ type: "input_read", textSha256: sha256(told), entry: "id:u21" });
+    let left = [told];
+    h.crewmate.takeUndeliveredSteers = () => {
+      const taken = left;
+      left = [];
+      return taken;
+    };
+
+    const handed = h.crewmate.promptCalls.length;
+    h.crewmate.finishPrompt();
+    await vi.waitFor(() => expect(h.crewmate.promptCalls).toHaveLength(handed + 1));
+    expect(h.crewmate.promptImageCalls.at(-1)?.map((image) => image.data)).toEqual([
+      before.data,
+      after.data,
+    ]);
   });
 
   // A session can say it read a turn's prompt once the next turn began: the read still notes the

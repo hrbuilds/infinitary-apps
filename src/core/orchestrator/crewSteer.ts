@@ -991,6 +991,7 @@ export class CrewSteer {
     );
     const input = candidates.length === 1 ? candidates[0] : undefined;
     if (!input) return;
+    task.turn.noteHeard(input.rows);
     const note = inputNote(input.text, event.entry);
     // A steer recorded only once its session took it holds no event yet: noted then (`noteRead`).
     if (this.core.options.tasks.notePromptRows(task.id, input.rows, note) > 0)

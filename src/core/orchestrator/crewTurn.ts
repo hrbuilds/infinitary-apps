@@ -20,8 +20,9 @@ type End =
   | { kind: "cancel" | "settle" }
   | { kind: "pause"; pause: TurnPause };
 /** A steer the turn carries: its rows and the words the session was handed. */
-type CarriedSteer = { ids: number[]; text: string };
-type Batch = { ids: number[]; steers: CarriedSteer[]; prompt: number[] };
+/** `heard` once the session's read of this steer named it (`CrewSteer.readInput`). */
+type CarriedSteer = { ids: number[]; text: string; heard?: boolean };
+type Batch = { ids: number[]; steers: CarriedSteer[] };
 type Phase =
   | { kind: "idle" | "stopped" }
   | {
@@ -163,25 +164,35 @@ export class CrewTurn {
     };
   }
 
+  /** The session read the steer that carried `rows`: it is never handed back unheard. */
+  noteHeard(rows: readonly number[]): void {
+    if (isRest(this.phase)) return;
+    for (const steer of this.phase.batch.steers)
+      if (steer.ids.some((id) => rows.includes(id))) steer.heard = true;
+  }
+
   /**
    * The rows of the steers the session handed back unheard, each found by
-   * its words. Which steers are left over is not always the newest: a
-   * conversation on another computer refuses a steer that arrives before
-   * its turn starts there, and takes the later ones (INF-7116). Words the
-   * session changed on the way match no steer and fall back to the newest
-   * still unmatched, as many as are left.
+   * its words among the steers the session has not read. Which steers are
+   * left over is not always the newest: a conversation on another computer
+   * refuses a steer that arrives before its turn starts there, and takes the
+   * later ones (INF-7116). With more unread steers of the same words than
+   * are handed back, words cannot say which was left, so all of them go back:
+   * a line read twice is better than one lost. Words the session changed on
+   * the way match no steer and fall back to the newest still unmatched, as
+   * many as are left.
    */
   takeUnheard(unheard: readonly string[]): number[] {
     if (isRest(this.phase)) return [];
-    const steers = this.phase.batch.steers;
+    const steers = this.phase.batch.steers.filter((carried) => !carried.heard);
     this.phase.batch.steers = [];
     const found = new Set<CarriedSteer>();
     let unmatched = 0;
-    for (const text of unheard) {
-      // A session delivers oldest first, so of two with the same words the newer is left over.
-      const steer = steers.findLast((carried) => !found.has(carried) && carried.text === text);
-      if (steer) found.add(steer);
-      else unmatched += 1;
+    for (const text of new Set(unheard)) {
+      const left = unheard.filter((words) => words === text).length;
+      const same = steers.filter((carried) => carried.text === text);
+      for (const steer of same) found.add(steer);
+      unmatched += Math.max(left - same.length, 0);
     }
     for (const steer of steers.toReversed()) {
       if (unmatched === 0) break;
