@@ -62,7 +62,12 @@ export type TaskProtocolOptions = {
    * (`CrewTranscripts`; docs/task-card-tabs.md, "The Crewmate tab").
    */
   transcript?: {
-    of(record: TaskRecord, events: readonly TaskEvent[], closed: boolean): CrewTranscript;
+    of(
+      record: TaskRecord,
+      events: readonly TaskEvent[],
+      closed: boolean,
+      servedBrief: (receipt: TaskEvent) => string,
+    ): CrewTranscript;
     result(record: TaskRecord, ref: string): CrewResultText | null;
     picture(record: TaskRecord, ref: string): CrewPicture | null;
   };

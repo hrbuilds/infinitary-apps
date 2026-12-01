@@ -400,15 +400,10 @@ export class TaskProtocol {
     const { tasks } = this.options;
     const record = tasks.get(id);
     if (!record) throw new Error(`Unknown task "${id}".`);
-    // The brief's receipt is read as the brief it served, each report it references read back.
-    const events = tasks
-      .timeline(id)
-      .map((event) =>
-        event.kind === "briefed" ? { ...event, text: tasks.servedBrief(event) } : event,
-      );
+    const closed = TaskService.isClosed(record);
+    const served = (receipt: TaskEvent) => tasks.servedBrief(receipt);
     return (
-      this.options.transcript?.of(record, events, TaskService.isClosed(record)) ??
-      emptyTranscript(id)
+      this.options.transcript?.of(record, tasks.timeline(id), closed, served) ?? emptyTranscript(id)
     );
   }
 

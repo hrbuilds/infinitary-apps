@@ -924,9 +924,23 @@ export class TaskService {
         actor: "host",
         kind: "briefed",
         text,
-        ...(refs.length > 0 ? { data: { reports: refs } } : {}),
+        // `context` waits for the first prompt that serves the brief (`notePromptContext`).
+        data: { ...(refs.length > 0 ? { reports: refs } : {}), context: null },
         feed: false,
       });
+    });
+    run();
+  }
+
+  /**
+   * The first prompt that serves the brief: how long what its turn added after the lane's
+   * messages is - directions, pending requests, a review assignment - kept on the receipt once,
+   * so the Crewmate transcript reads that context with the brief, never as a message.
+   */
+  notePromptContext(id: string, length: number): void {
+    const run = this.writer.write(() => {
+      const receipt = this.writer.events.latestOfKind(id, "briefed");
+      if (receipt) this.writer.events.setBriefContext(receipt.id, length);
     });
     run();
   }

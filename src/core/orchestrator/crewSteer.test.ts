@@ -36,7 +36,13 @@ import { HANDOVER_IN_DIR_NAME, handoverFileName, keepHandoverFiles } from "../ta
 import { seedTask } from "../tasks/seedTask";
 import { TaskService } from "../tasks/taskService";
 import { BACKLOG_STEER_LINE } from "./crewTurns";
-import { CAPTAIN_FILES_MISSING, FILES_LEFT_OUT, GUIDANCE_MARK_WORDS, renderWake } from "./wakes";
+import {
+  CAPTAIN_FILES_MISSING,
+  FILES_LEFT_OUT,
+  FILES_NOT_ARRIVED,
+  GUIDANCE_MARK_WORDS,
+  renderWake,
+} from "./wakes";
 
 fakeCrewTimersEachTest();
 
@@ -846,7 +852,7 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
       expect(told).not.toContain("did not arrive");
     });
 
-    it("quotes a reply whose file never crossed as never arrived, outside its lane", async () => {
+    it("quotes a reply whose file never crossed as not having reached the crewmate's computer, outside its lane", async () => {
       const h = await placed();
       const cardId = h.supervisor.cards.emitCrewmateCard(
         h.taskId,
@@ -885,9 +891,17 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
       const note = h.tasks
         .timeline(h.taskId)
         .find((event) => event.text.includes("never delivered"));
-      expect(note?.text).toContain("Under Layout");
-      expect(note?.text).toContain(CAPTAIN_FILES_MISSING);
-      expect(note?.text).not.toContain(FILES_LEFT_OUT);
+      // The close's note and, its retries spent, the first mate's notice say the files did not
+      // reach the crewmate's computer, never the crewmate's own instruction or a copy it has.
+      for (let hour = 1; hour <= 4; hour += 1)
+        await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now() + hour * 3_600_000);
+      const setAside = h.ops.find((line) => line.includes("Under Layout"));
+      for (const quoted of [note?.text, setAside]) {
+        expect(quoted).toContain("Under Layout");
+        expect(quoted).toContain(FILES_NOT_ARRIVED);
+        expect(quoted).not.toContain(CAPTAIN_FILES_MISSING);
+        expect(quoted).not.toContain(FILES_LEFT_OUT);
+      }
     });
 
     it("puts a reply's arrived files only in its files, never in words that match their notice", async () => {

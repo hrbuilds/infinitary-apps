@@ -404,6 +404,18 @@ export class TaskEventStore {
       .run(eventId);
   }
 
+  /** A brief's receipt keeps, once, how long the context its first prompt added after it was. */
+  setBriefContext(eventId: number, length: number): void {
+    this.db
+      .prepare(
+        // i18n-exempt: SQL, never shown to a person
+        `UPDATE task_events SET data_json = json_set(data_json, '$.context', ?)
+         WHERE id = ? AND kind = 'briefed' AND json_valid(data_json)
+           AND json_type(data_json, '$.context') = 'null'`,
+      )
+      .run(length, eventId);
+  }
+
   /** A response request a message asked of the task its `ask` event names. */
   addAskRequest(eventId: number, requestId: string): void {
     this.db

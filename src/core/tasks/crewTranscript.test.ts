@@ -567,6 +567,8 @@ describe("the Crewmate tab's transcript", () => {
         } as KnowledgeDirectionRow,
       ]) ?? "";
     expect(directions).toContain(later);
+    // The turn that serves the brief keeps how long the context it added after the lane was.
+    tasks.notePromptContext("t1", `\n\n${directions}`.length);
     const files =
       "[attached file: plan.md]\nThe Theme row sits under Layout.\n[truncated 0 more characters; full text: /temp/plan.md]";
     const line: TypedWake = { facts: { kind: "crewmate-tab-line", words: TYPED, files } };

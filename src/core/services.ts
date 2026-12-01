@@ -454,8 +454,8 @@ export async function createServices(
     actions: (record) => crewActionsOf(record),
     said: (record) => crewSaidOf(record),
     transcript: {
-      of: (record, events, closed) =>
-        crewTranscripts?.of(record, events, closed) ?? emptyTranscript(record.id),
+      of: (record, events, closed, served) =>
+        crewTranscripts?.of(record, events, closed, served) ?? emptyTranscript(record.id),
       result: (record, ref) => crewTranscripts?.result(record, ref) ?? null,
       picture: (record, ref) => crewTranscripts?.picture(record, ref) ?? null,
     },

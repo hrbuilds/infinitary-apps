@@ -21,10 +21,8 @@ import type { FmEvent } from "@shared/events";
 import { planItemStateSchema } from "@shared/taskPlan";
 import { cutText, cutTextEnd } from "@shared/textCut";
 import { runsTaskCommand, taskCommandShown } from "../axi/names";
-import { DIRECTIONS_OPENING } from "../knowledge/directions";
 import { redactObserveText } from "../observe/redact";
 import { CAPTAIN_MESSAGE_OPENINGS, CAPTAIN_WORDS_HEAD } from "../orchestrator/captainWakes";
-import { ASSIGNMENT_HEAD, PENDING_RESPONSES_OPENING } from "../orchestrator/reportWakes";
 import { withoutOutsideWords } from "../storage/outsideDataScrub";
 import { steerPictures } from "../storage/sentPictureRead";
 import {
@@ -86,9 +84,15 @@ export class CrewTranscripts {
    * The transcript of the task's crewmate: its sessions, oldest first, with
    * the lines it was sent told apart by the record's own `steered` events,
    * and the ones the captain sent that its session does not hold yet at the
-   * end, queued. `events` is the task's timeline.
+   * end, queued. `events` is the task's timeline; `servedBrief` reads its `briefed` receipt
+   * back whole (`TaskService.servedBrief`), only when the transcript is read again.
    */
-  of(task: TaskRecord, events: readonly TaskEvent[], closed: boolean): CrewTranscript {
+  of(
+    task: TaskRecord,
+    events: readonly TaskEvent[],
+    closed: boolean,
+    servedBrief: (receipt: TaskEvent) => string = (receipt) => receipt.text,
+  ): CrewTranscript {
     const sessions = this.files(task).map((path) => ({ path, ...this.follower(path).read() }));
     const steers = events.filter((event) => event.kind === "steered");
     const stops = events.filter(
@@ -113,7 +117,10 @@ export class CrewTranscripts {
       steers,
       stops,
       closed,
-      events.find((event) => event.kind === "briefed")?.text,
+      briefOf(
+        events.find((event) => event.kind === "briefed"),
+        servedBrief,
+      ),
     );
     const earlier = Math.max(0, lines.length - CREW_TRANSCRIPT_LINES_MAX);
     const transcript: CrewTranscript = {
@@ -239,12 +246,21 @@ export class CrewLiveText {
 
 type SessionEntries = { file: string; entries: readonly JsonRecord[] };
 
-/** How what a turn adds after its lane's messages opens (`CrewTurns.runTurn`). */
-const TURN_CONTEXT_OPENINGS = [
-  DIRECTIONS_OPENING,
-  PENDING_RESPONSES_OPENING,
-  ASSIGNMENT_HEAD,
-] as const;
+/**
+ * The brief a first prompt served, whole, and how long the context its turn added after the
+ * lane's messages was (`TaskService.notePromptContext`); no `context` on a receipt kept before
+ * the first prompt noted it.
+ */
+type ServedBrief = { text: string; context?: number };
+
+function briefOf(
+  receipt: TaskEvent | undefined,
+  served: (receipt: TaskEvent) => string,
+): ServedBrief | undefined {
+  if (!receipt) return undefined;
+  const context = receipt.data?.context;
+  return { text: served(receipt), ...(typeof context === "number" ? { context } : {}) };
+}
 
 /** The lines of a crewmate's sessions, oldest first, with what its record says about them. */
 export function transcriptLines(
@@ -253,7 +269,7 @@ export function transcriptLines(
   steers: readonly TaskEvent[],
   stops: readonly TaskEvent[],
   closed: boolean,
-  servedBrief?: string,
+  servedBrief?: ServedBrief,
 ): CrewLine[] {
   const lines: CrewLine[] = [];
   const calls = new Map<string, Extract<CrewLine, { kind: "tool" }>>();
@@ -377,22 +393,17 @@ function sentLines(
   text: string,
   steers: readonly TaskEvent[],
   delivered: Set<number>,
-  brief?: string | null,
+  brief?: ServedBrief | null,
 ): CrewLine[] {
   if (brief) {
     // The brief the receipt served, whole, ends where it ends in the prompt. The lane's messages
-    // that rode with it follow it, and the context the turn adds - its directions, its pending
-    // requests, its review assignment - follows them; only the messages between are matched as
-    // steers, and the context reads with the brief.
-    const start = text.indexOf(brief);
+    // that rode with it follow it, and the context its turn added follows them, as long as the
+    // receipt says: only the messages between are matched as steers, and the context reads with
+    // the brief. A receipt that never noted its context reads the whole prompt as the brief.
+    const start = text.indexOf(brief.text);
     if (start >= 0) {
-      const end = start + brief.length;
-      const context = Math.min(
-        ...TURN_CONTEXT_OPENINGS.map((opening) => text.indexOf(opening, end)).filter(
-          (at) => at >= 0,
-        ),
-        text.length,
-      );
+      const end = start + brief.text.length;
+      const context = Math.max(end, text.length - (brief.context ?? text.length));
       const lane = text.slice(end, context);
       const shown = redactObserveText(
         lane.trim()

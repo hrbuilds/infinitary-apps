@@ -542,13 +542,18 @@ export function mapGuidance(facts: WakeFacts, map: (inner: WakeFacts) => WakeFac
 
 /** Where a captain's reply carries its files while they cross, as it reads if they never arrive. */
 export const CAPTAIN_FILES_MISSING =
-  // i18n-exempt: served to the crewmate and quoted to the first mate, never shown to a person
+  // i18n-exempt: served to the crewmate, never shown to a person
   "The captain sent text files with this message, but they did not arrive on this computer. If you need them, say so in your report.";
 
 /** What stands in for the captain's text files where a lane row is quoted outside its lane. */
 // i18n-exempt: served to the first mate and kept in an English-only timeline note
 export const FILES_LEFT_OUT =
   "[The captain attached text files here; only the crewmate's own copy holds them.]";
+
+/** What stands in for a reply's files that never crossed, where its row is quoted outside its lane. */
+// i18n-exempt: served to the first mate and kept in an English-only timeline note
+export const FILES_NOT_ARRIVED =
+  "[The captain attached text files here; they did not reach the crewmate's computer.]";
 
 /**
  * A lane row as it is quoted outside its lane - on the task's record, or to the first mate: the
@@ -560,14 +565,13 @@ export function withoutFiles(row: InboxRow): InboxRow {
   return {
     ...row,
     facts: mapGuidance(row.facts, (inner) => {
-      // A reply whose files never crossed holds only the line saying so, which stays: the quote
-      // never claims a copy the crewmate does not have.
-      if (
-        (inner.kind === "crewmate-tab-line" || inner.kind === "thread-reply") &&
-        inner.files &&
-        inner.files !== CAPTAIN_FILES_MISSING
-      )
-        return { ...inner, files: FILES_LEFT_OUT };
+      // A reply whose files never crossed holds the crewmate's own line saying so, quoted as the
+      // failure it records, never as a copy the crewmate has.
+      if ((inner.kind === "crewmate-tab-line" || inner.kind === "thread-reply") && inner.files)
+        return {
+          ...inner,
+          files: inner.files === CAPTAIN_FILES_MISSING ? FILES_NOT_ARRIVED : FILES_LEFT_OUT,
+        };
       if (inner.kind === "card-choice" && inner.choice.carried?.files)
         return {
           ...inner,

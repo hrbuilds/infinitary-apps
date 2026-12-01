@@ -46,7 +46,7 @@ import { closingWords } from "./readerData";
 import { implausibleReport } from "./reportPlausibility";
 import { sortReport } from "./reportSort";
 import { ReportSorting, relayRecovery } from "./reportSorting";
-import { ASSIGNMENT_HEAD, PENDING_RESPONSES_END, PENDING_RESPONSES_OPENING } from "./reportWakes";
+import { PENDING_RESPONSES_END, PENDING_RESPONSES_OPENING } from "./reportWakes";
 import { installText, ModelWaitError, NotAcceptedError, OpenedNothingError } from "./taskMoves";
 import { batchWakeKind, keptReportNote, laneTurnText, type TypedWake, wakeTakenBy } from "./wakes";
 
@@ -268,6 +268,7 @@ export class CrewTurns {
     let served = [leading.length > 0 ? laneTurnText(leading) : undefined, kept, text]
       .filter((part) => part !== undefined)
       .join("\n\n");
+    const lane = served.length;
     // A captain question someone else answered while this steer waited is
     // told now, so its answerer does not answer it twice ("Shared cards").
     for (const answered of this.answeredWhileQueued(inboxIds)) served += `\n\n${answered}`;
@@ -288,7 +289,8 @@ export class CrewTurns {
       if (pendingResponses.length)
         served += `${PENDING_RESPONSES_OPENING}${task.key || task.id} after context loss):\n${capWithOverflow(pendingResponses.map((request) => `${request.id}: ${request.body}`).join("\n\n"), "pending-responses")}${PENDING_RESPONSES_END}`;
       const assignment = await this.core.refreshReview(task);
-      if (assignment) served += `${ASSIGNMENT_HEAD}${assignment}`;
+      if (assignment)
+        served += `\n\nCurrent review assignment (supersedes earlier heads):\n${assignment}`;
       // This computer is being updated: the turn never reaches its model,
       // and its rows go again once the update is over (`saveForUpdate`).
       if (this.core.updates.heldForUpdate(task.id)) {
@@ -300,10 +302,8 @@ export class CrewTurns {
       if (directions && conversation)
         task.directions = handedDirections(conversation, directions, served);
       this.noteKeptGuidance(task.id, ids, options.announce === true);
-      let promptUnread = false;
-      if (task.session?.promptOrJoin)
-        promptUnread = (await task.session.promptOrJoin(served, images, order)) === "unread";
-      else if (images?.length) await task.session?.prompt(served, images, order);
+      this.core.options.tasks.notePromptContext(task.id, served.length - lane);
+      if (images?.length) await task.session?.prompt(served, images, order);
       else if (order) await task.session?.prompt(served, undefined, order);
       else await task.session?.prompt(served);
       if (this.core.disposed()) return;
