@@ -642,6 +642,34 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     expect(h.tasks.get(h.taskId)?.delivery?.mergeAuthorization?.status).toBe("revoked");
   });
 
+  // INF-8057's sixth review of INF-7874 part 2: a task that ends before a line with a file
+  // reaches its crewmate says so on its record with the captain's words, never the file's start
+  // or where its full copy is.
+  it("says a line with a file was never delivered without the file's text or path", async () => {
+    const h = await running();
+    initOverflowDir(scratchDir("infinitary-crew-steer-undelivered-"));
+    h.crewmate.steer.mockRejectedValue(new Error("The turn did not take the steer."));
+    const notes = "# Settings, Appearance\n\n- The Theme row sits under Layout.\n";
+    await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "Keep the toggle reachable", {
+      files: [{ name: "notes.md", text: notes }],
+    });
+    await vi.waitFor(() => expect(steers(h, h.taskId)).toEqual(["recorded-retrying"]));
+    const rows = h.inbox.allFor(h.taskId);
+    expect(renderWake(rows[0] ?? "")).toContain("The Theme row sits under Layout.");
+
+    h.supervisor.watch.recordUndeliveredGuidance(
+      h.taskId,
+      "Theme toggle",
+      "the task closed first",
+      rows,
+    );
+    const note = h.tasks.timeline(h.taskId).find((event) => event.text.includes("never delivered"));
+    expect(note?.text).toContain("Keep the toggle reachable");
+    expect(note?.text).toContain("the task closed first");
+    expect(note?.text).not.toContain("The Theme row sits under Layout.");
+    expect(note?.text).not.toContain("full text:");
+  });
+
   // INF-8057's review of INF-7874 part 2: a file given in the Crewmate tab's box or a card reply
   // reaches a crewmate on a computer that runs work whole, through that computer's own receiving
   // door (`PlacedTasks.sourceFile`, here in a scratch folder), before the crewmate reads it.

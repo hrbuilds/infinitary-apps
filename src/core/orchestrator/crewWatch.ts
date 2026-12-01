@@ -29,7 +29,14 @@ import { TAG_LOOK_MS } from "./tagWaits";
 import { ModelWaitError, NotAcceptedError } from "./taskMoves";
 import type { Ticker } from "./ticker";
 import type { OpenCallFact } from "./turnWakes";
-import { guidanceMarkOf, laneText, laneTurnText, renderWake, type WakeBody } from "./wakes";
+import {
+  guidanceMarkOf,
+  laneText,
+  laneTurnText,
+  renderWake,
+  type WakeBody,
+  withoutFiles,
+} from "./wakes";
 import { mergesInOwnBatch } from "./workShape";
 
 /**
@@ -585,7 +592,8 @@ export class CrewWatch {
     why: string,
     rows: InboxRow[],
   ): void {
-    const guidance = capWithOverflow(laneText(rows), "undelivered-guidance");
+    // A person reads this on the record: the captain's words stay, the files that rode them do not.
+    const guidance = capWithOverflow(laneText(rows.map(withoutFiles)), "undelivered-guidance");
     if (this.core.options.tasks.get(taskId)) {
       this.core.options.tasks.note(taskId, `guidance never delivered - ${why}: ${guidance}`, {
         news: true,

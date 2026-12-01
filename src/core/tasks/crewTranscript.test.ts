@@ -459,6 +459,70 @@ describe("the Crewmate tab's transcript", () => {
     db.close();
   });
 
+  // INF-8057's sixth review of INF-7874 part 2: a first prompt whose captain's line no record
+  // matches - its caption redacted another way in the record, or an earlier line beside a matched
+  // one - still ends its brief before that line, so the line's files never read as the brief.
+  it("ends a first prompt's brief before a captain's line no record matches, and keeps its files out", () => {
+    const { dir, transcripts } = setup();
+    const files = (name: string) =>
+      `[attached file: ${name}]\nThe Theme row sits under Layout.\n[truncated 0 more characters; full text: /temp/${name}]`;
+    const tab = (words: string, name: string): TypedWake => ({
+      facts: { kind: "crewmate-tab-line", words, files: files(name) },
+    });
+    const reply = (words: string, name: string): TypedWake => ({
+      facts: {
+        kind: "thread-reply",
+        card: { id: "card-t1-theme", title: "Where should the toggle go?", messageId: 3 },
+        words,
+        files: files(name),
+      },
+    });
+    const recorded = (id: number, wake: TypedWake, text: string): TaskEvent => ({
+      ...steer(id, 20, wake, "crewmate-tab"),
+      text,
+      data: { via: "crewmate-tab", outcome: "recorded-held" },
+    });
+    const unmatched = tab("Use the key", "one.md");
+    const matched = tab(TYPED, "two.md");
+    const matchedText = renderWake(matched);
+    const at = matchedText.indexOf(`\n${files("two.md")}`);
+    const cases = [
+      // The record holds a caption its redaction wrote another way, so nothing matches.
+      { prompt: [BRIEF, renderWake(unmatched)], events: [recorded(1, unmatched, "Use the [key]")] },
+      { prompt: [BRIEF, renderWake(reply("Under Layout", "three.md"))], events: [] },
+      // An earlier unmatched line sits between the brief and a matched one.
+      {
+        prompt: [BRIEF, renderWake(unmatched), matchedText],
+        events: [
+          recorded(1, unmatched, "Use the [key]"),
+          {
+            ...recorded(
+              2,
+              matched,
+              matchedText.slice(0, at) + matchedText.slice(at + 1 + files("two.md").length),
+            ),
+            data: {
+              via: "crewmate-tab",
+              outcome: "recorded-held",
+              filesAt: at,
+              words: replyWordsSpan(matched),
+            },
+          },
+        ],
+      },
+    ];
+    for (const { prompt, events } of cases) {
+      writeFileSync(join(dir, `${SESSION}.jsonl`), jsonl([claude.prompt(1, prompt.join("\n\n"))]));
+      const lines = transcripts.of(task(), events, false).lines;
+      expect(ofKind(lines, "brief").map(({ text }) => text)).toEqual([BRIEF]);
+      expect(JSON.stringify(lines)).not.toContain("full text:");
+      // Each recorded line reads as the captain's, the matched one by its typed words.
+      const sent = ofKind(lines, "sent");
+      expect(sent.map(({ from }) => from)).toEqual(events.map(() => "captain"));
+      if (events.length === 2) expect(sent.map(({ text }) => text)).toContain(TYPED);
+    }
+  });
+
   it("shows what the session holds as the Claude client's own file and the app's copy of it stand in for each other", () => {
     // Wired as the app wires it (services.ts): the resolver reads the
     // client's own file while it holds more than the app's copy, else the

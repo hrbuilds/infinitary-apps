@@ -32,10 +32,10 @@ import {
 import { describeStatus } from "./settleService";
 import { toldInCrewmateTabLine } from "./threadWords";
 import {
+  mapGuidance,
   renderWake,
   replyWordsSpan,
   type WakeBody,
-  type WakeFacts,
   withAttachmentsDropped,
   withAttachmentsKept,
   withGuidanceMark,
@@ -1094,17 +1094,10 @@ export class CrewSteer {
   private reviseFiles(rowId: number, there: string): void {
     const kept = this.core.options.inbox.get(rowId);
     if (!kept?.facts || kept.deliveredAt !== null) return;
-    const withFiles = (facts: WakeFacts): WakeFacts =>
-      facts.kind === "thread-reply"
-        ? { ...facts, files: there }
-        : (facts.kind === "kept-merge-guidance" ||
-              facts.kind === "attachments-kept" ||
-              facts.kind === "attachments-dropped") &&
-            typeof facts.guidance !== "string"
-          ? ({ ...facts, guidance: withFiles(facts.guidance) } as WakeFacts)
-          : facts;
     this.core.options.inbox.revise(rowId, {
-      facts: withFiles(kept.facts),
+      facts: mapGuidance(kept.facts, (facts) =>
+        facts.kind === "thread-reply" ? { ...facts, files: there } : facts,
+      ),
       ...(kept.ways ? { ways: kept.ways } : {}),
     });
   }

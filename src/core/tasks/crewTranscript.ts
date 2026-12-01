@@ -22,7 +22,7 @@ import { planItemStateSchema } from "@shared/taskPlan";
 import { cutText, cutTextEnd } from "@shared/textCut";
 import { runsTaskCommand, taskCommandShown } from "../axi/names";
 import { redactObserveText } from "../observe/redact";
-import { CAPTAIN_WORDS_HEAD } from "../orchestrator/captainWakes";
+import { CAPTAIN_MESSAGE_OPENINGS, CAPTAIN_WORDS_HEAD } from "../orchestrator/captainWakes";
 import { withoutOutsideWords } from "../storage/outsideDataScrub";
 import { steerPictures } from "../storage/sentPictureRead";
 import {
@@ -389,16 +389,20 @@ function sentLines(
   };
   const fresh = steers.filter((steer) => !delivered.has(steer.id) && carries(true)(steer));
   if (brief) {
-    // The brief reads as it was sent, outside words included; only what a steer carries leaves it.
+    // The brief reads as it was sent, outside words included, up to the first message after it: a
+    // steer it carries, or any captain's message, matched or not, whose files follow its opening.
     const sent = redactObserveText(text);
-    const starts = fresh
-      .map(steerHead)
-      .filter(Boolean)
-      .map((head) => sent.indexOf(head))
-      .filter((start) => start >= 0);
-    const until = fresh.length === 0 ? sent.length : starts.length > 0 ? Math.min(...starts) : -1;
+    const cuts = [
+      ...fresh
+        .map(steerHead)
+        .filter(Boolean)
+        .map((head) => sent.indexOf(head)),
+      ...CAPTAIN_MESSAGE_OPENINGS.map((opening) => sent.indexOf(opening)),
+    ].filter((start) => start >= 0);
     const briefText =
-      until >= 0 ? sent.slice(0, until).trim() : prompt.slice(0, Math.min(...taken)).trim();
+      cuts.length > 0 || fresh.length === 0
+        ? sent.slice(0, cuts.length > 0 ? Math.min(...cuts) : sent.length).trim()
+        : prompt.slice(0, Math.min(...taken)).trim();
     const briefLine: CrewLine[] = briefText
       ? [{ kind: "brief", id, at, text: bounded(briefText) }]
       : [];

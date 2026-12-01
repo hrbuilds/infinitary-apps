@@ -653,6 +653,17 @@ export const CREWMATE_TAB_STEER_LEAD = [
   CAPTAIN_WORDS_HEAD,
 ].join("\n");
 
+/**
+ * The first line of each message that carries the captain's words to a crewmate: from the
+ * Crewmate tab, or under a card of theirs or of the app's. A prompt that opens with a brief has
+ * the brief end before any of them, and their files after.
+ */
+export const CAPTAIN_MESSAGE_OPENINGS: readonly string[] = [
+  CREWMATE_TAB_STEER_LEAD,
+  THREAD_STEER_PREAMBLE,
+  THREAD_APP_CARD_PREAMBLE,
+].map((lead) => lead.split("\n")[0] ?? lead);
+
 /** How the answer-delivery retry's wake opens; a scripted stand-in recognizes the retry by it. */
 export const ANSWER_MISSING_OPENING = "Nothing took effect after the captain's message";
 

@@ -523,6 +523,45 @@ export function guidanceMarkOf(facts: WakeFacts | undefined): number | undefined
   return undefined;
 }
 
+/**
+ * A lane row's message with `map` applied beneath the wrappers a steer can put around it - its
+ * pictures, a guidance mark, and a tracked answer's request or cancellation.
+ */
+export function mapGuidance(facts: WakeFacts, map: (inner: WakeFacts) => WakeFacts): WakeFacts {
+  if (
+    (facts.kind === "attachments-kept" ||
+      facts.kind === "attachments-dropped" ||
+      facts.kind === "kept-merge-guidance" ||
+      facts.kind === "response-request" ||
+      facts.kind === "responses-cancelled") &&
+    typeof facts.guidance !== "string"
+  )
+    return { ...facts, guidance: mapGuidance(facts.guidance, map) } as WakeFacts;
+  return map(facts);
+}
+
+/**
+ * A lane row as a person may read it on the task's record: the captain's message without the
+ * text files that rode it, whose start and full-copy path are only the crewmate's to read.
+ */
+export function withoutFiles(row: InboxRow): InboxRow {
+  if (!row.facts) return row;
+  return {
+    ...row,
+    facts: mapGuidance(row.facts, (inner) => {
+      if ((inner.kind === "crewmate-tab-line" || inner.kind === "thread-reply") && inner.files) {
+        const { files: _files, ...rest } = inner;
+        return rest;
+      }
+      if (inner.kind === "card-choice" && inner.choice.carried?.files) {
+        const { files: _files, ...carried } = inner.choice.carried;
+        return { ...inner, choice: { ...inner.choice, carried } };
+      }
+      return inner;
+    }),
+  };
+}
+
 /** The pictures a lane row's message keeps copies of, in order: a choice's included. */
 export function rowAttachments(rows: readonly InboxRow[]): AttachmentRef[] {
   return rows.flatMap((row) => {
