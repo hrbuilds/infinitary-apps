@@ -230,7 +230,7 @@
   },
   "cardConsentUsesLine": "يستخدم {integration}: {names}",
   "cardConsentUsesWhy": "السبب، بكلماتها: «{why}»",
-  "cardCrewmateAddFiles": "إضافة ملفات إلى هذا السطر",
+  "cardCrewmateAddFiles": "إضافة ملفات لفرد الطاقم",
   "cardCrewmateLog": "محادثة فرد الطاقم",
   "cardCrewmateSendFailed": "تعذّر إرسال هذا السطر الآن.",
   "cardCrewmateSurface": "فرد الطاقم",

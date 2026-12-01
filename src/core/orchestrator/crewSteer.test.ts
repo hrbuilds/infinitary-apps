@@ -10,7 +10,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileSizeWords } from "@shared/attachments";
 import { describe, expect, it, vi } from "vitest";
@@ -25,6 +25,7 @@ import {
   workComputer,
 } from "../../../tests/helpers/crewHarness";
 import { scratchDir } from "../../../tests/helpers/scratchDirs";
+import { initOverflowDir } from "../overflow";
 import { crewmateHandoverDir } from "../paths";
 import { handoverFileName, keepHandoverFiles } from "../tasks/handoverFiles";
 import { seedTask } from "../tasks/seedTask";
@@ -539,5 +540,41 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
       // Verified there against the digest the file was named by.
       [MINI, h.taskId, file, expect.stringContaining("infinitary-outside-"), "handover", sha256],
     ]);
+  });
+
+  // INF-8057's review of INF-7874 part 2: a file given in the Crewmate tab's box reaches a
+  // crewmate on a computer that runs work whole, before the line is answered as sent.
+  it("hands a Crewmate tab line's file to a work computer before the line is sent, and keeps the line when it cannot", async () => {
+    let takesHandover = false;
+    const copies: string[] = [];
+    const sourceFile = vi.fn(
+      async (_machine: string, taskId: string, file: string, path: string) => {
+        copies.push(readFileSync(path, "utf8"));
+        return `/mini/temp/${taskId}/${file}`;
+      },
+    );
+    const h = await running({ sourceFile, takesHandover: () => takesHandover });
+    h.tasks.placement.setDevice(h.taskId, MINI);
+    initOverflowDir(scratchDir("infinitary-crew-steer-files-"));
+    const notes = "# Settings, Appearance\n\n- The Theme row sits under Layout.\n";
+    const line = { files: [{ name: "notes.md", text: notes }] };
+
+    expect(await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "", line)).toEqual({
+      ok: false,
+      text: "Update Infinitary on the work computer before it can receive this message’s attachments.",
+    });
+    expect(sourceFile).not.toHaveBeenCalled();
+    expect(h.crewmate.steer).not.toHaveBeenCalled();
+
+    takesHandover = true;
+    expect(await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "", line)).toEqual({
+      ok: true,
+    });
+    expect(copies).toEqual([notes]);
+    const file = handoverFileName("notes.md", createHash("sha256").update(notes).digest("hex"));
+    await vi.waitFor(() => expect(h.crewmate.steer).toHaveBeenCalledTimes(1));
+    const told = String(h.crewmate.steer.mock.calls[0]?.[0]);
+    expect(told).toContain(`full text: /mini/temp/${h.taskId}/${file}]`);
+    expect(told).not.toContain(String(sourceFile.mock.calls[0]?.[3]));
   });
 });

@@ -562,7 +562,7 @@
 "cardConsentUses" = "يستخدم";
 "cardConsentUsesLine" = "يستخدم %1$@: %2$@";
 "cardConsentUsesWhy" = "السبب، بكلماتها: «%1$@»";
-"cardCrewmateAddFiles" = "إضافة ملفات إلى هذا السطر";
+"cardCrewmateAddFiles" = "إضافة ملفات لفرد الطاقم";
 "cardCrewmateLog" = "محادثة فرد الطاقم";
 "cardCrewmateSendFailed" = "تعذّر إرسال هذا السطر الآن.";
 "cardCrewmateSurface" = "فرد الطاقم";

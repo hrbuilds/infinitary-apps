@@ -308,7 +308,7 @@ The task prompt, a card's reply row (both layouts) and a task's Crewmate tab box
   Its ask row names them too, so they stay with every task the message attaches to and reach the crewmate that takes it (`docs/task-capture.md`, "Pictures stay with the task").
   Originals are never edited, moved or deleted.
   Sent copies, like retained pasted text, have no automatic expiry.
-- **Screen readers** hear each file by name, *Preparing*, ready and path insertion ("Added 2 file paths as text") through a polite live region (`FilesStatus`); the reply's button is "Add files to this reply".
+- **Screen readers** hear each file by name, *Preparing*, ready and path insertion ("Added 2 file paths as text") through a polite live region (`FilesStatus`); the reply's button is "Add files to this reply", and the Crewmate tab box's is "Add files for the crewmate".
 - **Privacy.**
   Local preparation shares nothing.
   Send shares the typed words (paths included), previews and pictures with the selected model; a crewmate that later reads a file may share its contents.

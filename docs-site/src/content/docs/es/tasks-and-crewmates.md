@@ -1,5 +1,5 @@
 ---
-source: a2c4888f6acf5fd4
+source: fb907b3d666026e9
 title: Tareas y tripulantes
 description: Qué es una tarea, cómo pasa de pendiente a terminada, dónde seguirla y cómo orientar al tripulante que la hace.
 ---
@@ -133,6 +133,7 @@ Puedes decirle algo a un tripulante de tres formas:
 
 1. Escribe debajo de una de sus tarjetas y presiona **Conversar**.
 2. Escribe en el cuadro al pie de su pestaña **Tripulante**.
+   También puedes pegar, soltar o agregar imágenes y archivos ahí, y enviarlos sin escribir nada.
    Un tripulante que está trabajando recibe tus palabras mientras trabaja; uno en reposo vuelve a empezar a partir de ellas.
    Un tripulante que hace una revisión independiente las recibe solo cuando termina su turno actual; hasta entonces, su pestaña **Actividad** las muestra como pendientes de entrega.
 3. Díselo a tu primer oficial, en el cuadro de mensaje.

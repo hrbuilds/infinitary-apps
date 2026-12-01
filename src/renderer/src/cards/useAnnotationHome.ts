@@ -76,7 +76,10 @@ export function useChoiceAttachmentsHome(): boolean {
  */
 export function useCrewmateFilesHome(): boolean {
   const view = useShellStore((s) => s.thisMac?.role === "view");
+  // Read again each time the link to the home comes back: it may be another version now.
+  const linkBack = useShellStore((s) => s.thisMac?.linkBack ?? 0);
   const [available, setAvailable] = useState(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: linkBack is the trigger to read again, not a value read.
   useEffect(() => {
     if (!view) return;
     let live = true;
@@ -89,6 +92,6 @@ export function useCrewmateFilesHome(): boolean {
     return () => {
       live = false;
     };
-  }, [view]);
+  }, [view, linkBack]);
   return !view || available;
 }

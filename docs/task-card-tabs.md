@@ -97,10 +97,13 @@ The boxed prompt is the captain's direct door to the crewmate: Enter sends the l
 Otherwise the steer is a typed wake (`crewmate-tab-line`, `CREWMATE_TAB_STEER_LEAD` then the captain's words verbatim), recorded as a `steered` event with `via: "crewmate-tab"` (`CREWMATE_TAB_VIA`, `src/shared/provenance.ts`) and the span of the captain's words, which Activity reads as `You told the crewmate: ...`, and one task-less feed line (`toldInCrewmateTabLine`).
 Notes the captain made with Point at on the task's running page wait above the box and leave with its next line, or alone, with one marked picture per held picture (`docs/task-browser.md`, "Pointing at a page"): the wake words them as Pointed at lines after the captain's words, the span covers both, and the transcript's line shows both.
 While notes wait, the box's caption reads Send 1 note or Send N notes, and Enter sends them even with nothing typed.
-The box takes pasted, dropped and chosen pictures and files as a card's reply does (`docs/composer.md`, "Files"): the whole box is the drop target, **Add files** sits beside the field, pictures and text files wait side by side in one row of chips above the field, and any other file is typed into the line as its path.
+The box takes pasted, dropped and chosen pictures and files as a card's reply does (`docs/composer.md`, "Files"): the whole box is the drop target, **Add files** sits beside the field, pictures and text files wait side by side in one row of chips above the field, and any other file is typed into the line as its path, except in a view of another computer, which only says that file was not added (`file-other-mac`).
 They wait under the page's own queue, beside its notes, so the box's pictures and the pictures its notes mark share one message's four (`pictures-max`), and Enter sends pictures or files with nothing typed.
 They ride `inf:task:steer`'s third value (`images`, `files`), and each file reaches the crewmate as it does under a card: its name, its start and where its whole text is kept.
-A desktop view offers them only when its home lists `crewmate-tab-files`.
+The files sit in the wake's own `files` fact, after the captain's words and outside their span, so nothing cites a file's text as words the captain typed; a reply under a card keeps its files the same way.
+A task on another computer gets each file's whole copy in its hand-over folder before the line counts as sent; a copy that cannot cross refuses the line, which stays in the box.
+A desktop view offers them only when its home lists `crewmate-tab-files`, read again each time the link to the home comes back, and refuses a line with files, or pictures alone, to a home without it.
+The Crewmate tab and the browser's dock draw the same box, so they share one draft and one send per task.
 The first mate reads it on the task's timeline.
 The accepted inbox fact also retains `captainText` before delivery normalization, without adding it to the rendered guidance.
 The task event keeps that original input in its private `captain_text` column after delivery acknowledgement; `TaskEventStore.captainText` reads it by task and event identity.

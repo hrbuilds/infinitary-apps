@@ -545,7 +545,7 @@
   {"said":{"m":"cardConsentUsesEvents","a":{"count":1234,"integration":"‹integration›","names":"‹names›"}},"words":"‹integration›, events ‹names›."},
   {"said":{"m":"cardConsentUsesLine","a":{"integration":"‹integration›","names":"‹names›"}},"words":"Uses ‹integration›: ‹names›"},
   {"said":{"m":"cardConsentUsesWhy","a":{"why":"‹why›"}},"words":"Why, in its words: “‹why›”"},
-  {"said":{"m":"cardCrewmateAddFiles"},"words":"Add files to this line"},
+  {"said":{"m":"cardCrewmateAddFiles"},"words":"Add files for the crewmate"},
   {"said":{"m":"cardCrewmateLog"},"words":"The crewmate's session"},
   {"said":{"m":"cardCrewmateSendFailed"},"words":"This line could not be sent right now."},
   {"said":{"m":"cardCrewmateSurface"},"words":"Crewmate"},

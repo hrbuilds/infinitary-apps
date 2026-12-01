@@ -1,5 +1,5 @@
 ---
-source: a2c4888f6acf5fd4
+source: fb907b3d666026e9
 title: Tarefas e tripulantes
 description: O que é uma tarefa, como ela vai do backlog até concluída, onde acompanhá-la e como orientar o tripulante que a faz.
 ---
@@ -133,6 +133,7 @@ Você pode dizer algo a um tripulante de três jeitos:
 
 1. Digite embaixo de um dos cartões dele e pressione **Chat**.
 2. Digite na caixa no pé da aba **Tripulante** dele.
+   Você também pode colar, soltar ou adicionar imagens e arquivos ali, e enviá-los sem digitar nada.
    Um tripulante trabalhando recebe suas palavras enquanto trabalha; um ocioso recomeça a partir delas.
    Um tripulante fazendo uma revisão independente só as recebe quando o turno atual dele termina; até lá, a aba **Atividade** as mostra como aguardando entrega.
 3. Diga ao seu imediato, na caixa de mensagem.

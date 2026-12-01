@@ -1,5 +1,5 @@
 ---
-source: a2c4888f6acf5fd4
+source: fb907b3d666026e9
 title: Aufgaben und Crewmitglieder
 description: Was eine Aufgabe ist, wie sie vom Backlog bis zu „Fertig“ wandert, wo du sie verfolgst und wie du das Crewmitglied lenkst, das sie bearbeitet.
 ---
@@ -133,6 +133,7 @@ Du kannst einem Crewmitglied auf drei Wegen etwas sagen:
 
 1. Schreib unter eine seiner Karten und drück auf **Chat**.
 2. Schreib in das Feld am Fuß seines Tabs **Crewmitglied**.
+   Du kannst dort auch Bilder und Dateien einfügen, ablegen oder hinzufügen und sie ohne Text senden.
    Ein arbeitendes Crewmitglied nimmt deine Worte während der Arbeit auf; ein freies beginnt von ihnen aus neu.
    Ein Crewmitglied, das ein unabhängiges Review macht, nimmt sie erst auf, wenn sein aktueller Durchgang endet; bis dahin zeigt sein Tab **Aktivität** sie als noch nicht zugestellt.
 3. Sag es deinem ersten Offizier, im Nachrichtenfeld.

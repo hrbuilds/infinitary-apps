@@ -14,7 +14,15 @@ import { browserDriverOf } from "@shared/taskBrowser";
 import { taskFactsOf } from "@shared/taskFacts";
 import type { TaskDetail } from "@shared/tasks";
 import type React from "react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { ComposerNoticeView } from "../app/ComposerNotice";
 import { useDictationField } from "../app/dictationField";
 import { useCommandKeys } from "../app/keyHints";
@@ -46,6 +54,7 @@ import {
   crewStateOf,
   keepCrewDraft,
   liveWords,
+  onCrewDrafts,
   runningCalls,
 } from "./crewmateState";
 import { forgetMarked, markedPictureCount, markedPictures, pageQueue } from "./markedPictures";
@@ -250,8 +259,10 @@ function Composer({
   onInterrupt: () => void;
   compact?: boolean;
 }) {
-  const [draft, setDraft] = useState(() => crewDraftOf(taskId));
-  const [sending, setSending] = useState(false);
+  // One draft and one send per task, whichever of its boxes is on screen: the Crewmate tab's or
+  // the browser dock's, and a file read after one closed still lands in the draft.
+  const draft = useSyncExternalStore(onCrewDrafts, () => crewDraftOf(taskId));
+  const sending = useShellStore((s) => Boolean(s.sendingReplies[pageQueue(taskId)]));
   const [refusal, setRefusal] = useState<string | null>(null);
   const [focus, setFocus] = useState(false);
   const field = useRef<HTMLTextAreaElement | null>(null);
@@ -269,23 +280,19 @@ function Composer({
   const images = useShellStore((s) => s.replyImages[pageNotes] ?? NO_IMAGES);
   const notice = useShellStore((s) => s.replyNotices[pageNotes]);
   const change = (value: string) => {
-    setDraft(value);
     keepCrewDraft(taskId, value);
     setRefusal(null);
   };
   const takesFiles = useCrewmateFilesHome();
-  const draftNow = useRef(draft);
-  draftNow.current = draft;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: bound once per box; `change` reads through refs.
   const destination = useMemo(
     () =>
       takesFiles
         ? crewmateDestination(pageNotes, () => field.current, {
-            read: () => draftNow.current,
-            write: (value) => change(value),
+            read: () => crewDraftOf(taskId),
+            write: (value) => keepCrewDraft(taskId, value),
           })
         : undefined,
-    [pageNotes, takesFiles],
+    [pageNotes, taskId, takesFiles],
   );
   const files = useFileIntake(destination);
   const drop = useFileDrop(files);
@@ -304,7 +311,7 @@ function Composer({
     const chosen = held.replyImages[pageNotes] ?? NO_IMAGES;
     const pasted = held.replyPastes[pageNotes] ?? NO_PASTES;
     if (
-      sending ||
+      held.sendingReplies[pageNotes] ||
       (!text && queued.length === 0 && chosen.length === 0 && pasted.length === 0) ||
       text.length > CARD_REPLY_MAX_CHARS
     )
@@ -319,7 +326,6 @@ function Composer({
       held.showReplyNotice(pageNotes, holdNotice);
       return;
     }
-    setSending(true);
     setRefusal(null);
     useShellStore.setState((s) => ({ sendingReplies: { ...s.sendingReplies, [pageNotes]: true } }));
     try {
@@ -375,7 +381,6 @@ function Composer({
     } catch {
       setRefusal(m.cardCrewmateSendFailed());
     } finally {
-      setSending(false);
       useShellStore.setState((s) => {
         const { [pageNotes]: _sent, ...rest } = s.sendingReplies;
         return { sendingReplies: rest };
@@ -406,7 +411,10 @@ function Composer({
               <PastedTextChip
                 key={paste.id}
                 paste={paste}
-                onRemove={() => useShellStore.getState().removeReplyPaste(pageNotes, paste.id)}
+                // A file leaving with the line stays until it has left.
+                onRemove={() => {
+                  if (!sending) useShellStore.getState().removeReplyPaste(pageNotes, paste.id);
+                }}
               />
             ))}
             <ReplyPictureChips

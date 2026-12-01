@@ -21390,29 +21390,29 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   function cardCrewmateAddFiles() {
     switch (currentLanguage()) {
       case "ar":
-        return `إضافة ملفات إلى هذا السطر`;
+        return `إضافة ملفات لفرد الطاقم`;
       case "de":
-        return `Dateien zu dieser Zeile hinzufügen`;
+        return `Dateien für das Crewmitglied hinzufügen`;
       case "es":
-        return `Agregar archivos a esta línea`;
+        return `Agregar archivos para el tripulante`;
       case "fr":
-        return `Ajouter des fichiers à cette ligne`;
+        return `Ajouter des fichiers pour l’équipier`;
       case "ja":
-        return `この行にファイルを追加`;
+        return `乗組員へのファイルを追加`;
       case "ko":
-        return `이 줄에 파일 추가`;
+        return `선원에게 보낼 파일 추가`;
       case "pt-BR":
-        return `Adicionar arquivos a esta linha`;
+        return `Adicionar arquivos para o tripulante`;
       case "zh-Hans":
-        return `向这条消息添加文件`;
+        return `添加发给船员的文件`;
       case "zh-Hant":
-        return `在這一行加入檔案`;
+        return `加入給船員的檔案`;
       case "en-XA":
-        return `[Åðð ƒîļéš ţö ţĥîš ļîñé ~~~~~~~~]`;
+        return `[Åðð ƒîļéš ƒöŕ ţĥé çŕéŵɱáţé ~~~~~~~~~]`;
       case "ar-XB":
-        return `‮Add files to this line‬`;
+        return `‮Add files for the crewmate‬`;
     }
-    return `Add files to this line`;
+    return `Add files for the crewmate`;
   }
   function cardCrewmateLog() {
     switch (currentLanguage()) {

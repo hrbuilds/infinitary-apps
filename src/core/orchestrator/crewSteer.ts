@@ -8,12 +8,12 @@ import { said, saidLine } from "@shared/i18n/said";
 import { ridingAndMore } from "@shared/pictureSets";
 import { CREWMATE_TAB_VIA, type TASK_CARD_VIA } from "@shared/provenance";
 import { keepImages } from "../attachments";
-import { capWithOverflow, withPastedFiles } from "../overflow";
+import { capWithOverflow, type MessageFile, withPastedFiles } from "../overflow";
 import { NotOpenThere } from "../placed/crewMachines";
 import type { SecretAskEnded } from "../secrets/asks";
 import type { SecretBringEnded } from "../secrets/bring";
 import type { EndedUseReceipt } from "../secrets/requests";
-import type { ModelSession } from "../session/session";
+import { LOCAL_MACHINE_ID, type ModelSession } from "../session/session";
 import { withoutOutsideWords } from "../storage/outsideDataScrub";
 import type { TaskRecord } from "../storage/taskRecords";
 import { TaskService } from "../tasks/taskService";
@@ -969,6 +969,37 @@ export class CrewSteer {
    * task's timeline. A task no crewmate can be told anything about refuses
    * in words and writes nothing.
    */
+  /**
+   * The text files a captain's message hands a task's crewmate, as it reads them (`withPastedFiles`
+   * wrote each full copy here). A task on another computer gets each copy in its hand-over folder
+   * first and reads that path, so a message sent means its crewmate can open every file whole;
+   * a copy that cannot cross throws, and the message is not sent.
+   */
+  async crewmateFiles(
+    taskId: string,
+    block: string,
+    kept: readonly MessageFile[],
+  ): Promise<string> {
+    const machine = this.core.facts.machineOf(taskId);
+    if (machine === LOCAL_MACHINE_ID || kept.length === 0) return block;
+    const machines = this.core.options.machines;
+    if (!machines?.sourceFile || !machines.takesHandover?.(machine))
+      throw new Error(
+        "Update Infinitary on the work computer before it can receive this message’s attachments.",
+      );
+    let there = block;
+    for (const file of kept) {
+      const copy = await this.core.sessions.deliverHandover(
+        taskId,
+        file.path,
+        file.name,
+        file.sha256,
+      );
+      there = there.split(file.path).join(copy.path);
+    }
+    return there;
+  }
+
   async steerFromCrewmateTab(
     taskId: string,
     words: string,
@@ -996,15 +1027,19 @@ export class CrewSteer {
       return { ok: false, text: "This task's crewmate has not started yet." };
     }
     try {
+      const kept: MessageFile[] = [];
+      const given = files
+        ? await this.crewmateFiles(taskId, withPastedFiles("", files, kept), kept)
+        : undefined;
       await this.steerCrewmate(
         taskId,
         {
           facts: {
             kind: "crewmate-tab-line",
-            // Each file reads as it does under a card: its name, its start and where the rest is.
-            words: withPastedFiles(text, files),
+            words: text,
             captainText: words,
             ...(notes ? { notes } : {}),
+            ...(given ? { files: given } : {}),
           },
         },
         "captain",

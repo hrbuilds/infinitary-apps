@@ -230,12 +230,13 @@ export class CardActions {
     const feedback = isFeedbackRequest(typed);
     const toFirstmate = this.replyToFirstmate(card, typed, pressed?.closesTask === true);
     const messageFiles: MessageFile[] = [];
-    const text = withPastedFiles(
-      typed,
+    const attached = withPastedFiles(
+      "",
       files,
       messageFiles,
       toFirstmate ? "firstmate" : "crewmate",
     );
+    const text = [typed, attached].filter(Boolean).join("\n\n");
     const context = replyWithSettings(cardMessageText({ text, notes }), answers);
     // The thread names what rode along: a picture is a line, never markup.
     // The row keeps the text as the author read it; the thread reads the
@@ -298,7 +299,7 @@ export class CardActions {
         type: "firstmate_note",
         text: askedUnderCardLine(crewmate, card.title),
       });
-      const reply: TypedWake = {
+      const reply = (given: string): TypedWake => ({
         facts: {
           kind: "thread-reply",
           card: {
@@ -307,31 +308,34 @@ export class CardActions {
             messageId: asked.id,
             ...(card.lifecycleId ? { lifecycle: card.lifecycleId } : {}),
           },
-          words: text,
+          words: typed,
           answers,
           notes,
           ...this.captainFrom(),
           ...(this.browsers.browserHeldFor(card) ? { browserHeld: true as const } : {}),
           ...(card.author === "host" ? { appCard: true as const } : {}),
+          // A reply's files reach its crewmate apart from the captain's words.
+          ...(given ? { files: given } : {}),
         },
-      };
-      void this.core.steer
-        .steerCrewmate(taskId, reply, "captain", {
+      });
+      const steer = this.core.steer;
+      const send = (given: string) =>
+        steer.steerCrewmate(taskId, reply(given), "captain", {
           via: "thread",
           cardId: id,
           images: hasImages ? images : undefined,
           attachments: kept,
-          // The Crewmate tab draws each file as a row beside their words, never its preview.
-          ...(messageFiles.length ? { files: messageFiles, typedLength: typed.length } : {}),
-        })
-        .catch((caught: unknown) => {
-          const message = caught instanceof Error ? caught.message : String(caught);
-          this.core.options.broadcastEvent({
-            type: "firstmate_note",
-            text: `Could not deliver the reply on "${card.title}": ${message}`,
-            taskId,
-          });
         });
+      void (
+        attached ? steer.crewmateFiles(taskId, attached, messageFiles).then(send) : send("")
+      ).catch((caught: unknown) => {
+        const message = caught instanceof Error ? caught.message : String(caught);
+        this.core.options.broadcastEvent({
+          type: "firstmate_note",
+          text: `Could not deliver the reply on "${card.title}": ${message}`,
+          taskId,
+        });
+      });
     }
     return this.core.cards.thread(id);
   }

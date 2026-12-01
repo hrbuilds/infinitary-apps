@@ -207,15 +207,30 @@ describe("captain input from the Crewmate tab", () => {
         files: [{ name: "notes.md", text: notes }],
       }),
     ).toEqual({ ok: true });
-    const words = (accepted.at(-1)?.facts as { words?: string } | undefined)?.words ?? "";
-    expect(words.startsWith(`[attached file: notes.md]\n${notes.trimEnd()}\n`)).toBe(true);
-    const kept = /full text: (.+)\]$/.exec(words)?.[1];
+    const fileOnly = accepted.at(-1)?.facts as { words?: string; files?: string } | undefined;
+    expect(fileOnly?.words).toBe("");
+    const files = fileOnly?.files ?? "";
+    expect(files.startsWith(`[attached file: notes.md]\n${notes.trimEnd()}\n`)).toBe(true);
+    const kept = /full text: (.+)\]$/.exec(files)?.[1];
     expect(kept && readFileSync(kept, "utf8")).toBe(notes);
     expect(crewmate.steer).toHaveBeenLastCalledWith(
-      expect.stringContaining(words),
+      expect.stringContaining(files),
       undefined,
       expect.stringMatching(/^rows:\d+:/),
     );
+
+    // A file beside typed words: the words the record and overrides cite as the captain's hold
+    // only what was typed, never the file's text.
+    expect(
+      await h.supervisor.steer.steerFromCrewmateTab(taskId, "Match this", {
+        files: [{ name: "notes.md", text: notes }],
+      }),
+    ).toEqual({ ok: true });
+    const facts = accepted.at(-1)?.facts;
+    const line = facts ? { facts } : "";
+    const span = replyWordsSpan(line);
+    expect(span && renderWake(line).slice(span.from, span.to)).toBe("Match this");
+    expect(renderWake(line)).toContain("[attached file: notes.md]");
     await h.supervisor.sessions.interruptCrewmate(taskId, "cancel");
     await tick();
   });

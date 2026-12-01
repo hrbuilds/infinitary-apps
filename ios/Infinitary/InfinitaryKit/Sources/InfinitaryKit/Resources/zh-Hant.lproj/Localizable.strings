@@ -562,7 +562,7 @@
 "cardConsentUses" = "使用";
 "cardConsentUsesLine" = "使用 %1$@：%2$@";
 "cardConsentUsesWhy" = "原因，用它自己的話說：「%1$@」";
-"cardCrewmateAddFiles" = "在這一行加入檔案";
+"cardCrewmateAddFiles" = "加入給船員的檔案";
 "cardCrewmateLog" = "船員的對話";
 "cardCrewmateSendFailed" = "這一行現在無法送出。";
 "cardCrewmateSurface" = "船員";

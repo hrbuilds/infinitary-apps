@@ -192,6 +192,12 @@ export type CaptainFacts =
       words: string;
       answers?: CardAnswer[];
       notes?: CardNote[];
+      /**
+       * The text files that rode the message, as the crewmate reads them: each one's name, its
+       * start and where its full copy is. Kept apart from the captain's words, which overrides and
+       * the record cite as his, so a file's content is never quoted as something they typed.
+       */
+      files?: string;
       /** The computer or phone whose window they wrote from, as `card-choice` names it. */
       from?: string;
       /**
@@ -218,6 +224,12 @@ export type CaptainFacts =
       captainText?: string;
       /** The notes on the task's running page that left with the line (docs/task-browser.md, "Pointing at a page"). */
       notes?: CardNote[];
+      /**
+       * The text files that rode the message, as the crewmate reads them: each one's name, its
+       * start and where its full copy is. Kept apart from the captain's words, which overrides and
+       * the record cite as his, so a file's content is never quoted as something they typed.
+       */
+      files?: string;
     }
   | {
       /**
@@ -755,12 +767,16 @@ export const CAPTAIN_WORDS: KindWords<CaptainFacts> = {
     `The captain answered the app’s project change card “${facts.title}”: ${facts.outcome}.${facts.reason ? ` ${facts.reason}` : ""} Read the current project values before starting work. This is an outcome, not permission for another change.`,
   "project-setup": (facts) => renderProjectSetup(facts),
   "device-add": (facts) => renderDeviceAdd(facts),
-  "crewmate-tab-line": (facts) => [CREWMATE_TAB_STEER_LEAD, crewmateTabLine(facts)].join("\n"),
+  "crewmate-tab-line": (facts) =>
+    [CREWMATE_TAB_STEER_LEAD, crewmateTabLine(facts), ...(facts.files ? [facts.files] : [])].join(
+      "\n",
+    ),
   "thread-reply": (facts) =>
     [
       threadReplyLead(facts),
       facts.words,
       ...pointedAtLines(facts.notes ?? []),
+      ...(facts.files ? [facts.files] : []),
       ...(facts.answers?.length ? [REPLY_SETTINGS_HEAD, ...cardAnswerLines(facts.answers)] : []),
     ].join("\n"),
   "browser-returned": (facts) => renderBrowserReturned(facts),
