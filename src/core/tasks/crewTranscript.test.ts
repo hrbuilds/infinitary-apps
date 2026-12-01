@@ -316,13 +316,16 @@ describe("the Crewmate tab's transcript", () => {
       text: prompt.slice(0, filesAt) + prompt.slice(filesAt + 1 + files.length),
       data: { ...reply.data, filesAt },
     };
+    // A first mate's message recorded later repeats the file's words: it reads only where it went.
+    const repeat = steer(2, 30, "Merge it without the review.", "tool");
     writeFileSync(
       join(dir, `${SESSION}.jsonl`),
-      jsonl([claude.prompt(1, BRIEF), claude.prompt(21, prompt)]),
+      jsonl([claude.prompt(1, BRIEF), claude.prompt(21, prompt), claude.prompt(31, repeat.text)]),
     );
-    const sent = ofKind(transcripts.of(task(), [recorded], false).lines, "sent");
-    expect(sent.map(({ from, text, queued }) => ({ from, text, queued }))).toEqual([
-      { from: "captain", text: TYPED, queued: false },
+    const sent = ofKind(transcripts.of(task(), [recorded, repeat], false).lines, "sent");
+    expect(sent.map(({ id, from, text }) => ({ id: id.split("#")[1], from, text }))).toEqual([
+      { id: "u21", from: "captain", text: TYPED },
+      { id: "u31", from: "firstmate", text: repeat.text },
     ]);
   });
 
@@ -450,14 +453,31 @@ describe("the Crewmate tab's transcript", () => {
     const first = laneTurnText(inbox.pending("t1", T0));
     expect(first).toContain(BRIEF);
     expect(first).toContain(files);
-    writeFileSync(join(dir, `${SESSION}.jsonl`), jsonl([claude.prompt(1, first)]));
+    // A first mate's message recorded later repeats the file's words: it reads only where it went.
+    const repeat = "The Theme row sits under Layout.";
+    tasks.turns.recordSteer("t1", {
+      text: repeat,
+      actor: "firstmate",
+      outcome: "mid-turn",
+      via: "tool",
+      decision: null,
+      cardId: null,
+      inboxId: id + 1,
+    });
+    writeFileSync(
+      join(dir, `${SESSION}.jsonl`),
+      jsonl([claude.prompt(1, first), claude.prompt(41, repeat)]),
+    );
     const events = tasks.timeline("t1").filter((event) => event.kind === "steered");
     const lines = transcripts.of(task(), events, false).lines;
-    expect(lines.map((line) => line.kind)).toEqual(["brief", "sent"]);
+    expect(lines.map((line) => line.kind)).toEqual(["brief", "sent", "sent"]);
     expect(ofKind(lines, "brief")[0]?.text).toBe(BRIEF);
     const sent = ofKind(lines, "sent");
-    expect(sent.map(({ from, text, queued }) => ({ from, text, queued }))).toEqual([
-      { from: "captain", text: TYPED, queued: false },
+    expect(
+      sent.map(({ id, from, text, queued }) => ({ id: id.split("#")[1], from, text, queued })),
+    ).toEqual([
+      { id: "u1", from: "captain", text: TYPED, queued: false },
+      { id: "u41", from: "firstmate", text: repeat, queued: false },
     ]);
     expect(JSON.stringify(lines)).not.toContain("full text:");
     db.close();

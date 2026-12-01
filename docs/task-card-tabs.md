@@ -110,6 +110,7 @@ They ride `inf:task:steer`'s third value (`images`, `files`), and each file reac
 The files sit in the wake's own `files` fact, after the captain's words and outside their span, so nothing cites a file's text as words the captain typed; a reply under a card keeps its files the same way.
 The timeline's steered event leaves the files block out of its text and names where it stood (`filesAt`), each side written alone, so the transcript still matches the line in the crewmate's prompt, read as the record writes it (outside words noted, then redacted), each place in a prompt once, so two lines of files alone are two lines.
 A captain's message the transcript matches to no steer shows only the app's lead before their words, never their words or files.
+A message that is not the captain's is read as sent in a prompt only before the prompt's first captain's message opening, since what follows may be that message's files, whose text can repeat a later message's words; one found only after it reads where it is sent on its own.
 A card's citation reads the reply's saved caption, never its thread row with the files; a row saved before the caption was has unknown words, never cited.
 A task on another computer gets each file's whole copy in its hand-over folder before the line counts as sent; a copy that cannot cross refuses the line, which stays in the box.
 A reply under a card to such a task, or a note's Got it carrying files, is refused before anything is recorded or the note closes when that computer cannot take files.

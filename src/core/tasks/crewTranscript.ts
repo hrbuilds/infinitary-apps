@@ -443,6 +443,12 @@ function sentLines(
   // Where in the prompt a steer stands, each place read once, so two steers with the same words
   // (two lines of pictures or files alone) are two places, never one place twice.
   const taken = new Set<number>();
+  // What follows a captain's message opening may be its files' text, which can repeat any later
+  // message's words: a message that is not the captain's is read as sent only before it.
+  const files = Math.min(
+    prompt.length,
+    ...CAPTAIN_MESSAGE_OPENINGS.map((opening) => prompt.indexOf(opening)).filter((at) => at >= 0),
+  );
   const carries = (claim: boolean) => (steer: TaskEvent) => {
     const at = steer.data?.filesAt;
     const split = typeof at === "number" && at >= 0 && at <= steer.text.length;
@@ -451,6 +457,7 @@ function sentLines(
     const tail = split ? steer.text.slice(at).trim() : "";
     if (!head && !tail) return false;
     for (let start = prompt.indexOf(head); start >= 0; start = prompt.indexOf(head, start + 1)) {
+      if (steer.actor !== "captain" && start >= files) return false;
       if (taken.has(start)) continue;
       if (tail && !prompt.includes(tail, start + head.length)) return false;
       if (claim) taken.add(start);
