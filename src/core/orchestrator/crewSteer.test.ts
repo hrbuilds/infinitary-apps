@@ -37,6 +37,7 @@ import { HANDOVER_IN_DIR_NAME, handoverFileName, keepHandoverFiles } from "../ta
 import { seedTask } from "../tasks/seedTask";
 import { TaskService } from "../tasks/taskService";
 import { BACKLOG_STEER_LINE } from "./crewTurns";
+import { declareMergeGuidance, outstandingGuidance } from "./mergeAuthorization";
 import {
   CAPTAIN_FILES_MISSING,
   FILES_LEFT_OUT,
@@ -638,6 +639,11 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     const h = await running();
     seedDelivery(h.tasks, h.taskId, { mergeAuthorization: standingApproval() });
     const guidance = () => h.tasks.get(h.taskId)?.delivery?.mergeAuthorization?.guidance;
+    const holding = () => {
+      const auth = h.tasks.get(h.taskId)?.delivery?.mergeAuthorization;
+      if (!auth) throw new Error("no approval on the task");
+      return outstandingGuidance(auth);
+    };
     h.crewmate.steer.mockRejectedValueOnce(new Error("The turn did not take the steer."));
     await h.supervisor.steer.steerCrewmate(h.taskId, "Use the Layout section", "firstmate", {
       captainWords: true,
@@ -663,6 +669,7 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     await tick();
     expect(steers(h, h.taskId)).toEqual(["recorded-retrying", "recorded-retrying"]);
     expect(h.crewmate.steer).toHaveBeenCalledTimes(2);
+    expect(holding()).toBe(2);
 
     refuse(new Error("The work computer did not take the steer."));
     await sweeping;
@@ -681,20 +688,76 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
       told.indexOf(`${GUIDANCE_MARK_WORDS} 2 `),
     );
     expect(guidance()).toMatchObject({ latest: 2, declared: 0 });
+    expect(holding()).toBe(2);
   });
 
-  // The captain's marked guidance the lane sets aside
-  // ends the kept merge approval it would have held, so no later mark can stand for it.
-  it("ends the kept merge approval when the captain's marked guidance is set aside", async () => {
+  // The captain chose to hold a kept approval while the first mate recovers guidance its lane set
+  // aside, rather than end it: the approval stands across a restart, a later mark of the captain's
+  // cannot lift the hold, another task's approval is untouched, and only the first mate's next
+  // message to the task, once declared, lifts it.
+  it("holds the kept merge on the captain's set-aside guidance until the first mate sends it again", async () => {
     const h = await running();
     seedDelivery(h.tasks, h.taskId, { mergeAuthorization: standingApproval() });
+    seedTask(h.tasks, { id: "t-other", title: "Fix the nav", status: "idle" });
+    seedDelivery(h.tasks, "t-other", {
+      mergeAuthorization: standingApproval({
+        id: "approval-other",
+        guidance: { latest: 1, declared: 0, at: 1 },
+      }),
+    });
+    const other = h.tasks.get("t-other")?.delivery?.mergeAuthorization;
+    const approval = (tasks: TaskService = h.tasks) =>
+      tasks.get(h.taskId)?.delivery?.mergeAuthorization;
+    const holding = (tasks: TaskService = h.tasks) => {
+      const auth = approval(tasks);
+      if (!auth) throw new Error("no approval on the task");
+      return outstandingGuidance(auth);
+    };
+    const declare = (mark: number) =>
+      declareMergeGuidance(
+        h.tasks,
+        h.taskId,
+        { mark, impact: "none", evidence: "Read it." },
+        Date.now(),
+      );
+
     h.crewmate.steer.mockRejectedValue(new Error("The turn did not take the steer."));
     await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "Like this");
     await vi.waitFor(() => expect(steers(h, h.taskId)).toEqual(["recorded-retrying"]));
     for (let hour = 1; hour <= 4; hour += 1)
       await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now() + hour * 3_600_000);
     expect(h.inbox.allFor(h.taskId).every((row) => row.escalatedAt !== null)).toBe(true);
-    expect(h.tasks.get(h.taskId)?.delivery?.mergeAuthorization?.status).toBe("revoked");
+    expect(approval()).toMatchObject({
+      status: "standing",
+      guidance: { latest: 1, declared: 0, stranded: 1 },
+    });
+    expect(holding()).toBe(1);
+    expect(h.ops.some((line) => line.includes("so that merge waits"))).toBe(true);
+
+    h.crewmate.steer.mockReset();
+    await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "And keep the label");
+    await tick();
+    expect(String(h.crewmate.steer.mock.calls[0]?.[0])).toContain("And keep the label");
+    expect(declare(2).read).toBe(true);
+    expect(approval()?.guidance).toMatchObject({ latest: 2, declared: 2, stranded: 1 });
+    expect(holding()).toBe(1);
+
+    const restarted = new TaskService({ db: h.db, strict: true });
+    expect(approval(restarted)).toMatchObject({
+      status: "standing",
+      guidance: { declared: 2, stranded: 1 },
+    });
+    expect(holding(restarted)).toBe(1);
+    expect(h.tasks.get("t-other")?.delivery?.mergeAuthorization).toEqual(other);
+
+    await h.supervisor.steer.steerCrewmate(h.taskId, "The captain said: like this", "firstmate");
+    await tick();
+    expect(String(h.crewmate.steer.mock.calls[1]?.[0])).toContain(`${GUIDANCE_MARK_WORDS} 3 `);
+    expect(approval()?.guidance).toMatchObject({ latest: 3, stranded: 1, recovery: 3 });
+    expect(declare(3).read).toBe(true);
+    expect(approval()?.guidance).toMatchObject({ latest: 3, declared: 3 });
+    expect(approval()?.guidance?.stranded).toBeUndefined();
+    expect(holding()).toBeUndefined();
   });
 
   // A line with a file that never reaches

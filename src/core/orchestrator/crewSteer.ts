@@ -685,7 +685,14 @@ export class CrewSteer {
         );
         this.core.restarts.forget(taskId);
       }
-      const mark = guidance ? this.core.settling.approvals.holdForGuidance(taskId) : undefined;
+      // The first mate's next message once the lane set aside the captain's marked guidance is
+      // read as carrying those words again, so it takes a mark of its own (`strandGuidance`).
+      const recovering =
+        given.actor === "firstmate" && this.core.settling.approvals.awaitsRecovery(taskId);
+      const mark =
+        guidance || recovering
+          ? this.core.settling.approvals.holdForGuidance(taskId, recovering)
+          : undefined;
       if (mark !== undefined) {
         const marked = withGuidanceMark(body, mark);
         message = renderWake(marked);

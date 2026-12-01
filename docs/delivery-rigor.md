@@ -556,6 +556,9 @@ The captain's merge click on a merge card is an approval of that change, and a r
   As the steer's row is recorded, `KeptApproval.holdForGuidance` gives it the approval's next mark (`guidance.latest`), with a timeline line and, when the hold begins, one feed line; the mark rides the message itself (`kept-merge-guidance`, `withGuidanceMark`), so the crewmate can declare only guidance it read.
   The crewmate declares the newest mark it read with `check_change captainGuidance` (`mark`, `impact`, `evidence`): `none` lifts the hold through that mark, and a later mark still holds; `changed-work` invalidates the approval with a hold, and the crewmate puts up a new merge card.
   A mark no message named is refused.
+  Guidance the task's lane sets aside unread after its attempts (`docs/inbox.md`) leaves the approval standing: `KeptApproval.strandGuidance` saves the newest unread mark as `guidance.stranded` on the task's record, so the hold survives a restart, and a declaration of any later mark leaves it in place.
+  The first mate's set-aside wake asks it to send those words again; its next steer to the task takes a mark of its own, saved as `guidance.recovery` (`holdForGuidance`), and declaring that mark or a later one lifts the stranded hold.
+  Marks the crewmate already declared, and approvals on other tasks, are untouched.
 - **The gates.**
   A host-run attempt (`runMergeAuthorization`: every idle boundary, the tick's `kept-merges` rider when a timed wait comes due, the end of another settle that held the task when the approval's run met it, and boot) first checks the task and pull request are still the approved ones, no new merge card is up, no guidance of the captain's waits for its declaration, and no repair is undecided; it holds nothing on a review (INF-1876).
   The kept-merge line on a checks reading asks the crewmate to bring the branch up to date only when the merge waits on a conflict or a moved version.

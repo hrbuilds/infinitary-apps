@@ -671,7 +671,7 @@ export class KeptApproval {
    * impact. Called as the steer's row is recorded, so guidance nothing
    * could deliver holds nothing. Undefined when no approval stands.
    */
-  holdForGuidance(taskId: string): number | undefined {
+  holdForGuidance(taskId: string, recovering = false): number | undefined {
     const record = this.host.tasks.get(taskId);
     const authorization = standingAuthorization(record?.delivery);
     if (!record || !authorization || TaskService.isClosed(record)) return undefined;
@@ -685,7 +685,14 @@ export class KeptApproval {
       mergeAuthorization: {
         ...authorization,
         queueRemovals: this.pendingRemovals(taskId),
-        guidance: { ...before, latest: mark, at: now },
+        guidance: {
+          ...before,
+          latest: mark,
+          at: now,
+          ...(recovering && before.stranded !== undefined && before.recovery === undefined
+            ? { recovery: mark }
+            : {}),
+        },
       },
     });
     this.host.tasks.note(
@@ -701,6 +708,45 @@ export class KeptApproval {
       });
     }
     return mark;
+  }
+
+  /**
+   * The lane set aside the captain's marked guidance unread: the approval
+   * stands, and the newest such mark holds its merge, whatever later mark is
+   * declared, until the crewmate declares the first mate's next message to
+   * the task, which carries those words again (`holdForGuidance`). A mark the
+   * crewmate already declared, or past the approval's newest, holds nothing.
+   * Answers the mark that now holds, if any.
+   */
+  strandGuidance(taskId: string, marks: readonly number[]): number | undefined {
+    const record = this.host.tasks.get(taskId);
+    const authorization = standingAuthorization(record?.delivery);
+    const guidance = authorization?.guidance;
+    if (!record || !authorization || !guidance || TaskService.isClosed(record)) return undefined;
+    const unread = marks.filter((mark) => mark > guidance.declared && mark <= guidance.latest);
+    if (unread.length === 0) return undefined;
+    const stranded = Math.max(guidance.stranded ?? 0, ...unread);
+    this.removeQueueMark(taskId, authorization);
+    for (const item of authorization.queued ?? []) this.removeQueueMark(taskId, item);
+    this.host.tasks.delivery.recordPermissionRecords(taskId, {
+      mergeAuthorization: {
+        ...authorization,
+        queueRemovals: this.pendingRemovals(taskId),
+        guidance: { ...guidance, stranded, recovery: undefined },
+      },
+    });
+    this.host.tasks.note(
+      taskId,
+      `The captain's guidance (mark ${stranded}) never reached its crewmate: the kept merge waits until the first mate sends it again.`,
+      { news: true, feed: true, data: { mergeGuidance: { stranded } } },
+    );
+    return stranded;
+  }
+
+  /** Whether set-aside guidance waits for the first mate's next message to carry it again. */
+  awaitsRecovery(taskId: string): boolean {
+    const guidance = standingAuthorization(this.host.tasks.get(taskId)?.delivery)?.guidance;
+    return guidance?.stranded !== undefined && guidance.recovery === undefined;
   }
 
   /**

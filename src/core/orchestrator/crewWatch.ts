@@ -617,14 +617,11 @@ export class CrewWatch {
    */
   private escalateTaskGuidance(taskId: string, rows: InboxRow[]): void {
     for (const row of rows) this.core.options.inbox.markEscalated(row.id);
-    // The captain's guidance under a kept merge approval that cannot reach its crewmate ends that
-    // approval: no later mark the crewmate declares can stand for words it never read.
-    if (rows.some((row) => guidanceMarkOf(row.facts) !== undefined))
-      this.core.settling.approvals.revokeMergeAuthorization(
-        taskId,
-        // i18n-exempt: an approval's ended reason, which its English-only timeline note reads (`endAuthorization`)
-        "the captain's newer words could not reach the crewmate",
-      );
+    // The captain's guidance under a kept merge approval that cannot reach its crewmate holds that
+    // approval until the first mate carries it again: no later mark the crewmate declares can
+    // stand for words it never read, and the captain's click still stands.
+    const marks = rows.flatMap((row) => guidanceMarkOf(row.facts) ?? []);
+    const stranded = this.core.settling.approvals.strandGuidance(taskId, marks);
     const title =
       this.core.tasks.get(taskId)?.title ?? this.core.options.tasks.get(taskId)?.title ?? taskId;
     const excerpt = capWithOverflow(laneText(rows.map(withoutFiles)), "escalate-guidance");
@@ -640,6 +637,7 @@ export class CrewWatch {
           task: { id: taskId, title },
           attempts: INBOX_ATTEMPT_MAX,
           excerpt,
+          ...(stranded !== undefined ? { stranded } : {}),
         },
       },
       "agent",

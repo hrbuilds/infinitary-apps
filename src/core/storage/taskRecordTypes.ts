@@ -325,8 +325,12 @@ export type MergeAuthorization = {
    * The captain's guidance since his click (FI3-662): each steer or reply
    * of his takes the next mark, and the merge holds while `latest` is past
    * `declared`, the newest mark its crewmate declared it read and judged.
+   * `stranded` is the newest mark whose message the lane set aside unread:
+   * it holds the merge, whatever later mark is declared, until the crewmate
+   * declares `recovery`, the mark of the first mate's next message to it,
+   * which carries those words again.
    */
-  guidance?: { latest: number; declared: number; at: number };
+  guidance?: { latest: number; declared: number; at: number; stranded?: number; recovery?: number };
   /** When the tick tries a timed wait again, and how many times it has. */
   retryAt?: number;
   retries?: number;

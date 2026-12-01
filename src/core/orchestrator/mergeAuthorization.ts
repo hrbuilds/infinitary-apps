@@ -372,6 +372,9 @@ export function coveredNextStep(
   failure: CoveredFailure,
   outside?: "failed" | "left-out",
 ): string {
+  const stranded = strandedGuidance(kept);
+  if (stranded !== undefined && pendingGuidance(kept) === undefined)
+    return `Put up no merge card and end your turn: the captain's guidance at mark ${stranded} never reached you, and the merge waits until the first mate sends it again and you declare it.`;
   if (outstandingGuidance(kept) !== undefined)
     return "Put up no merge card: declare the impact of the captain's newer words with check_change captainGuidance instead.";
   // An outside pull request's author repairs what their code fails; the reply asking them goes
@@ -390,14 +393,15 @@ export function coveredNextStep(
  * card tool's refusal say the same words, from here.
  */
 export function keptApprovalLine(kept: MergeAuthorization): string {
-  const mark = outstandingGuidance(kept);
+  const mark = pendingGuidance(kept);
+  const stranded = strandedGuidance(kept);
   const repairAsk =
     kept.waiting?.on === "conflict"
       ? " Declare a repair that brings the change up to date with conflictRepair from that head."
       : kept.waiting?.on === "repair"
         ? " If the task's branch holds commits past that head that were never pushed, push them first. Declare the repair with conflictRepair from that head."
         : "";
-  return `The captain's merge approval is kept and covers ${candidateHead(kept)}${kept.waiting ? ` (the merge waits: ${kept.waiting.on})` : ""}.${repairAsk}${mark === undefined ? "" : ` Their guidance through mark ${mark} holds the merge until you declare its impact with captainGuidance.`}`;
+  return `The captain's merge approval is kept and covers ${candidateHead(kept)}${kept.waiting ? ` (the merge waits: ${kept.waiting.on})` : ""}.${repairAsk}${mark === undefined ? "" : ` Their guidance through mark ${mark} holds the merge until you declare its impact with captainGuidance.`}${stranded === undefined ? "" : ` Their guidance at mark ${stranded} never reached you: it holds the merge until the first mate sends it again and you declare that message's mark.`}`;
 }
 
 export function standingAuthorization(
@@ -462,8 +466,21 @@ export function mergeHold(delivery: TaskDelivery | null | undefined): string | u
  * yet (FI3-662), or undefined when none holds the merge.
  */
 export function outstandingGuidance(authorization: MergeAuthorization): number | undefined {
+  return pendingGuidance(authorization) ?? strandedGuidance(authorization);
+}
+
+/** The newest mark the crewmate has been sent and not declared. */
+function pendingGuidance(authorization: MergeAuthorization): number | undefined {
   const guidance = authorization.guidance;
   return guidance && guidance.latest > guidance.declared ? guidance.latest : undefined;
+}
+
+/**
+ * The newest mark the lane set aside unread, until the crewmate declares the
+ * first mate's message that carries it again (`recovery`).
+ */
+export function strandedGuidance(authorization: MergeAuthorization): number | undefined {
+  return authorization.guidance?.stranded;
 }
 
 /** Who sent a steer and how, in the typed terms the supervisor records. */
@@ -559,11 +576,17 @@ export function declareMergeGuidance(
       text: "Recorded: the captain's kept merge approval no longer covers this change. Do the work their guidance asks, drive the checks green and put up a new merge card; the captain decides again.",
     };
   }
+  // Only the declaration of the first mate's message carrying the set-aside words again lifts it.
+  const recovered =
+    guidance.recovery !== undefined && input.mark >= guidance.recovery
+      ? { stranded: undefined, recovery: undefined }
+      : {};
+  const after = { ...guidance, declared: Math.max(guidance.declared, input.mark), ...recovered };
   if (input.mark > guidance.declared) {
     tasks.delivery.recordPermissionRecords(taskId, {
       mergeAuthorization: {
         ...authorization,
-        guidance: { ...guidance, declared: input.mark },
+        guidance: after,
         // The wait it stood on was this guidance: the next run reads every gate again.
         ...(authorization.waiting?.on === "guidance"
           ? { waiting: undefined, retries: undefined }
@@ -576,12 +599,14 @@ export function declareMergeGuidance(
       { news: true, data: { mergeGuidance: declared } },
     );
   }
-  const still = guidance.latest > Math.max(guidance.declared, input.mark);
+  const still = guidance.latest > after.declared;
   return {
     read: true,
     text: still
       ? `Recorded through mark ${input.mark}. The captain's newer guidance, mark ${guidance.latest}, still holds the merge: read it and declare it too.`
-      : `Recorded: the captain's guidance through mark ${input.mark} leaves the approved work as it was, so it no longer holds the merge. End your turn once the checks pass; the host merges by itself, with no new merge card.`,
+      : after.stranded !== undefined
+        ? `Recorded through mark ${input.mark}. The captain's guidance at mark ${after.stranded} never reached you, so it still holds the merge until the first mate sends it again and you declare that message's mark.`
+        : `Recorded: the captain's guidance through mark ${input.mark} leaves the approved work as it was, so it no longer holds the merge. End your turn once the checks pass; the host merges by itself, with no new merge card.`,
   };
 }
 

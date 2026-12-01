@@ -131,7 +131,7 @@ export class CrewFacts {
   /**
    * The lane's marked rows the conversation has not taken, oldest first: due, waiting out a
    * retry, spent or stuck at its provider, or carried by a steer the session has not accepted
-   * yet. A row set aside ends its kept approval instead (`CrewWatch.escalateTaskGuidance`).
+   * yet. A row set aside holds its kept approval until the first mate sends it again instead (`KeptApproval.strandGuidance`).
    */
   private unreadMarks(taskId: string): InboxRow[] {
     const inbox = this.core.options.inbox;
