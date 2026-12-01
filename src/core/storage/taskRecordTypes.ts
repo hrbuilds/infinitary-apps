@@ -327,17 +327,20 @@ export type MergeAuthorization = {
    * `declared`, the newest mark its crewmate declared it read and judged.
    * `scope` names the approval whose click began the marks, which a queued
    * approval coming to the front carries on: a lane row's mark counts only
-   * under its own scope, so a new click's marks, starting at 1 again, never
-   * read an older row's. `stranded` lists the lane rows the lane set aside
+   * under its own scope, so a new click never reads an older row's. `stranded` lists the lane rows the lane set aside
    * unread with their marks: each holds the merge, whatever later mark is
    * declared, until the first mate's next message puts it back on the lane
-   * under a new mark (`KeptApproval.resendStranded`).
+   * under a new mark (`KeptApproval.resendStranded`). `from` is the last
+   * mark the approvals before this one gave: a new click's marks go on past
+   * it, so a mark the crewmate declares names one approval's guidance only,
+   * and one at or below `from` declares nothing here.
    */
   guidance?: {
     latest: number;
     declared: number;
     at: number;
     scope?: string;
+    from?: number;
     stranded?: { row: number; mark: number }[];
   };
   /** When the tick tries a timed wait again, and how many times it has. */

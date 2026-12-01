@@ -484,6 +484,23 @@ function pendingGuidance(authorization: MergeAuthorization): number | undefined 
   return undefined;
 }
 
+/**
+ * What of the captain's guidance holds a kept merge: the newest mark the crewmate was sent and
+ * can declare, and the newest the lane set aside before it was read, which only the first mate's
+ * next message puts back on its lane.
+ */
+export type GuidanceHold = { pending?: number; setAside?: number };
+
+export function guidanceHold(authorization: MergeAuthorization | undefined): GuidanceHold {
+  if (!authorization) return {};
+  const pending = pendingGuidance(authorization);
+  const setAside = strandedGuidance(authorization);
+  return {
+    ...(pending !== undefined ? { pending } : {}),
+    ...(setAside !== undefined ? { setAside } : {}),
+  };
+}
+
 /** The newest mark the lane set aside unread, until the first mate puts its row back on the lane. */
 export function strandedGuidance(authorization: MergeAuthorization): number | undefined {
   const stranded = authorization.guidance?.stranded ?? [];
@@ -550,6 +567,12 @@ export function declareMergeGuidance(
       text: guidance
         ? `Guidance declaration refused: mark ${input.mark} is not one the captain's messages named; the newest is ${guidance.latest}.`
         : "Guidance declaration refused: no guidance from the captain holds this kept merge.",
+    };
+  }
+  if (input.mark <= (guidance.from ?? 0)) {
+    return {
+      read: false,
+      text: `Guidance declaration refused: mark ${input.mark} named the captain's guidance under an earlier merge approval; this approval's marks start at ${(guidance.from ?? 0) + 1}.`,
     };
   }
   if (guidance.stranded?.some((entry) => entry.mark === input.mark)) {
@@ -1073,6 +1096,7 @@ export function keptNote(
   checks?: string,
   batchNote?: string,
   skip?: PrOutcome["skip"],
+  guidance: GuidanceHold = {},
 ): string {
   const kept = KEPT_APPROVAL_WORDS;
   const declare = `When the crewmate pushes a new version - brought up to date, or a fix for what stopped the merge - it declares the repair with check_change conflictRepair from ${head}: impact none keeps the approval; changed-work ends it and it puts up a new merge card.`;
@@ -1105,8 +1129,16 @@ export function keptNote(
       return `${kept} The captain's ${place} sign-in is needed; the merge runs once they sign in again.`;
     case "refused":
       return `${kept} Steer the crewmate to fix the cause without changing the approved work; the host tries again when its turn ends. ${declare}`;
-    case "guidance":
-      return `${kept} The captain gave the crewmate new guidance after their click, and the merge holds until it declares that guidance's impact with check_change captainGuidance: none keeps the approval; changed-work ends it and it puts up a new merge card. The message itself told the crewmate, so nothing is needed from you unless it ends its turn without declaring.`;
+    case "guidance": {
+      // i18n-exempt: served to the first mate, never shown to a person
+      const setAside = `The captain's words at mark ${guidance.setAside} were set aside before the crewmate read them, so the merge also waits until your next steer_crewmate message to this task puts them back on its lane ahead of your message and the crewmate declares the new mark they then carry. Send it once the task can take messages again, and never send those words yourself.`;
+      if (guidance.pending === undefined && guidance.setAside !== undefined)
+        return `${kept} ${setAside}`;
+      const sent = `${kept} The captain gave the crewmate new guidance after their click, and the merge holds until it declares that guidance's impact with check_change captainGuidance: none keeps the approval; changed-work ends it and it puts up a new merge card.`;
+      return guidance.setAside !== undefined
+        ? `${sent} The message itself told the crewmate. ${setAside}`
+        : `${sent} The message itself told the crewmate, so nothing is needed from you unless it ends its turn without declaring.`;
+    }
     case "queue":
       return `${kept} The project merges the captain's approved changes together: ${head} is in line for one batch pull request, as one commit of its own, and the host merges that pull request once its checks pass. A change the batch leaves out, or the only change of a batch whose checks fail, wakes its crewmate; a failed batch of several is told to you once. Nothing is needed from you now. ${declare}`;
     case "host-queue":

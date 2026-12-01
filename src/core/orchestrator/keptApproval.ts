@@ -20,6 +20,7 @@ import {
   carryUnsettled,
   endedAuthorization,
   FAILED_BATCH_NOTE,
+  guidanceHold,
   type HostKindAt,
   outstandingGuidance,
   putInFront,
@@ -290,9 +291,15 @@ export class KeptApproval {
     if (minted) {
       // Approvals still waiting behind one that just ended wait behind this one.
       const waiting = (previous?.queued ?? []).filter((item) => !samePull(item, minted));
+      // Its marks go on past the ones the approval before it gave, so a late declaration of an
+      // older mark never stands for this approval's guidance.
+      const from = previous?.guidance?.latest ?? 0;
       const kept = {
         ...minted,
         ...(waiting.length > 0 ? { queued: waiting } : {}),
+        ...(from > 0
+          ? { guidance: { latest: from, declared: from, at: now, scope: minted.id, from } }
+          : {}),
       };
       // The approved pull request is the task's current change from the click on (INF-2490).
       if (standing) this.removeQueueMark(taskId, standing);
@@ -818,10 +825,13 @@ export class KeptApproval {
       // spending the approval, read right before the last look (FI3-662).
       held: () => {
         const now = standingAuthorization(this.host.tasks.get(taskId)?.delivery);
-        const mark = now?.id === authorization.id ? outstandingGuidance(now) : undefined;
-        return mark === undefined
-          ? undefined
-          : `the captain's guidance (mark ${mark}) waits for its crewmate to declare its impact`;
+        const hold = now?.id === authorization.id ? guidanceHold(now) : {};
+        return hold.pending !== undefined
+          ? `the captain's guidance (mark ${hold.pending}) waits for its crewmate to declare its impact`
+          : hold.setAside !== undefined
+            ? // i18n-exempt: served in the merge answer, stays English
+              `the captain's guidance (mark ${hold.setAside}) was set aside before its crewmate read it, and waits for the first mate's next message to put it back on its lane`
+            : undefined;
       },
       // The host's own merge queue took this version under this approval:
       // its place there is read before anything is sent again, and a

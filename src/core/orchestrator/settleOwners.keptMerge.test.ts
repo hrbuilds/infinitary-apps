@@ -55,7 +55,7 @@ import { TaskService } from "../tasks/taskService";
 import { type ChangeDelivery, createChangeDelivery } from "./changeDelivery";
 import { COMPLETION_REVISED_WHILE_RUNNING } from "./crewmateCards";
 import { NO_RECORDED_WORDS_LEAD } from "./intentBrief";
-import { keptApprovalLine, keptFeedLine } from "./mergeAuthorization";
+import { guidanceHold, keptApprovalLine, keptFeedLine, keptNote } from "./mergeAuthorization";
 import { POLICY_GUIDANCE_HEADING } from "./noticeWakes";
 import { closingNoteTitle } from "./settleWords";
 import { renderWake } from "./wakes";
@@ -323,6 +323,93 @@ describe("CrewSupervisor", () => {
         });
       });
       await vi.waitFor(() => expect(h.forge.merges).toEqual([REPAIRED]));
+    });
+
+    // Guidance set aside before the crewmate read it is the first mate's to put back: the merge's
+    // wait says so, and never that the message told the crewmate.
+    it("tells the first mate a kept merge waits on guidance the lane set aside, and how it goes back", async () => {
+      const h = await continued();
+      h.crewmate.steer.mockRejectedValue(new Error("The turn did not take the steer."));
+      await h.supervisor.steer.steerCrewmate(h.taskId, "Keep the same approved work", "captain");
+      for (let hour = 1; hour <= 6; hour += 1)
+        await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now() + hour * 3_600_000);
+      expect(h.authorization()?.guidance?.stranded).toHaveLength(1);
+      h.crewmate.finishPrompt();
+      await vi.waitFor(() => expect(h.authorization()?.waiting?.on).toBe("guidance"));
+      const approval = h.authorization();
+      if (!approval) throw new Error("no approval on the task");
+      // The guard's last look before a merge is sent, as the merge reads it.
+      expect(h.supervisor.settling.approvals.guardOf(h.taskId, approval, true).held?.()).toBe(
+        "the captain's guidance (mark 1) was set aside before its crewmate read it, and waits for the first mate's next message to put it back on its lane",
+      );
+      expect(guidanceHold(approval)).toEqual({ setAside: 1 });
+      const note = keptNote(
+        "guidance",
+        APPROVED,
+        "GitHub",
+        undefined,
+        undefined,
+        undefined,
+        guidanceHold(approval),
+      );
+      expect(note).toContain(
+        "The captain's words at mark 1 were set aside before the crewmate read them",
+      );
+      expect(note).toContain("your next steer_crewmate message to this task puts them back");
+      expect(note).not.toContain("The message itself told the crewmate");
+      expect(h.forge.merges).toEqual([]);
+    });
+
+    // A new click's marks go on past the old approval's, so the crewmate's late declaration of a
+    // mark it read under the approval before cannot clear or end the new one.
+    it("numbers a new approval's guidance past the old one's and refuses a late declaration of an old mark", async () => {
+      const h = await continued();
+      await h.supervisor.steer.steerCrewmate(h.taskId, "Keep the same approved work", "captain");
+      expect(h.authorization()?.guidance).toMatchObject({ latest: 1, declared: 0 });
+      const review = h.authorization()?.review?.id;
+      h.supervisor.settling.approvals.endAuthorization(
+        h.taskId,
+        "superseded",
+        "a new merge card is up",
+      );
+      expect(
+        h.supervisor.settling.approvals.authorizeMerge(
+          h.taskId,
+          {
+            cardId: h.card.id,
+            ...(h.card.lifecycleId ? { lifecycleId: h.card.lifecycleId } : {}),
+            ...(h.card.offerId ? { offerId: h.card.offerId } : {}),
+            actionId: "merge",
+          },
+          false,
+          review,
+        ),
+      ).toBe("standing");
+      const replacement = h.authorization()?.id;
+      await h.supervisor.steer.steerCrewmate(h.taskId, "Use the short name", "captain");
+      expect(h.authorization()?.guidance).toMatchObject({
+        latest: 2,
+        declared: 1,
+        from: 1,
+        scope: replacement,
+      });
+      const stale = await h.declare({
+        captainGuidance: { mark: 1, impact: "changed-work", evidence: "It moved the toggle." },
+      });
+      expect(stale).toContain(
+        "mark 1 named the captain's guidance under an earlier merge approval",
+      );
+      expect(h.authorization()).toMatchObject({
+        id: replacement,
+        status: "standing",
+        guidance: { latest: 2, declared: 1 },
+      });
+      expect(
+        await h.declare({
+          captainGuidance: { mark: 2, impact: "none", evidence: "The name is the same work." },
+        }),
+      ).toContain("no longer holds the merge");
+      expect(h.authorization()?.guidance).toMatchObject({ latest: 2, declared: 2 });
     });
 
     it("INF-1246 resumes a continued approval after restart without depending on the capped review list", async () => {
