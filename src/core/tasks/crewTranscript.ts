@@ -270,12 +270,8 @@ export function transcriptLines(
         const text = textOf(message.content).trim();
         if (!text || CLIENT_INTERRUPT_NOTICE.test(text)) return;
         lastPrompt = Math.max(lastPrompt, at);
-        if (!briefed) {
-          briefed = true;
-          lines.push({ kind: "brief", id, at, text: bounded(redactObserveText(text)) });
-          return;
-        }
-        lines.push(...sentLines(id, at, text, steers, delivered));
+        lines.push(...sentLines(id, at, text, steers, delivered, !briefed));
+        briefed = true;
         return;
       }
       if (message.role === "assistant") {
@@ -358,7 +354,9 @@ export function transcriptLines(
  * record holds whose words it carries, by who sent it, or one line from the
  * app when no steer names it (a wake the host sent itself). The record's
  * steer is the steer's whole text, so this is a match on exact words the
- * host wrote, never a reading of them.
+ * host wrote, never a reading of them. The first prompt is the brief: the
+ * part before the first steer it carries, which a stop before the first turn
+ * can send together with a steer.
  */
 function sentLines(
   id: string,
@@ -366,6 +364,7 @@ function sentLines(
   text: string,
   steers: readonly TaskEvent[],
   delivered: Set<number>,
+  brief: boolean,
 ): CrewLine[] {
   // The record keeps a steer's text as `TaskTurns.recordSteer` wrote it - outside words noted,
   // then redacted - so it is found in the prompt written the same way.
@@ -377,7 +376,7 @@ function sentLines(
     const at = steer.data?.filesAt;
     const split = typeof at === "number" && at >= 0 && at <= steer.text.length;
     // The record left the files block out at `filesAt`; the prompt holds both sides around it.
-    const head = (split ? steer.text.slice(0, at) : steer.text).trim();
+    const head = steerHead(steer);
     const tail = split ? steer.text.slice(at).trim() : "";
     if (!head && !tail) return false;
     for (let start = prompt.indexOf(head); start >= 0; start = prompt.indexOf(head, start + 1)) {
@@ -389,6 +388,28 @@ function sentLines(
     return false;
   };
   const fresh = steers.filter((steer) => !delivered.has(steer.id) && carries(true)(steer));
+  if (brief) {
+    // The brief reads as it was sent, outside words included; only what a steer carries leaves it.
+    const sent = redactObserveText(text);
+    const starts = fresh
+      .map(steerHead)
+      .filter(Boolean)
+      .map((head) => sent.indexOf(head))
+      .filter((start) => start >= 0);
+    const until = fresh.length === 0 ? sent.length : starts.length > 0 ? Math.min(...starts) : -1;
+    const briefText =
+      until >= 0 ? sent.slice(0, until).trim() : prompt.slice(0, Math.min(...taken)).trim();
+    const briefLine: CrewLine[] = briefText
+      ? [{ kind: "brief", id, at, text: bounded(briefText) }]
+      : [];
+    return [
+      ...briefLine,
+      ...fresh.map((steer, index) => {
+        delivered.add(steer.id);
+        return steerLine(steer, `${id}#${index}`, at, false);
+      }),
+    ];
+  }
   // A steer the crewmate was sent again - a turn's end took it back and sent it
   // as the next turn - reads as its sender's line again, never as the app's.
   const carried = fresh.length > 0 ? fresh : steers.filter(carries(false));
@@ -402,6 +423,13 @@ function sentLines(
     delivered.add(steer.id);
     return steerLine(steer, carried.length === 1 ? id : `${id}#${index}`, at, false);
   });
+}
+
+/** A steer's recorded words before where its files stood, or all of them. */
+function steerHead(steer: TaskEvent): string {
+  const at = steer.data?.filesAt;
+  const split = typeof at === "number" && at >= 0 && at <= steer.text.length;
+  return (split ? steer.text.slice(0, at) : steer.text).trim();
 }
 
 /** The host's lead of a captain's message, before their words; undefined for any other prompt. */

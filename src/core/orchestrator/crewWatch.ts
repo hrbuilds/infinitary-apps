@@ -29,7 +29,7 @@ import { TAG_LOOK_MS } from "./tagWaits";
 import { ModelWaitError, NotAcceptedError } from "./taskMoves";
 import type { Ticker } from "./ticker";
 import type { OpenCallFact } from "./turnWakes";
-import { laneText, laneTurnText, renderWake, type WakeBody } from "./wakes";
+import { guidanceMarkOf, laneText, laneTurnText, renderWake, type WakeBody } from "./wakes";
 import { mergesInOwnBatch } from "./workShape";
 
 /**
@@ -609,6 +609,14 @@ export class CrewWatch {
    */
   private escalateTaskGuidance(taskId: string, rows: InboxRow[]): void {
     for (const row of rows) this.core.options.inbox.markEscalated(row.id);
+    // The captain's guidance under a kept merge approval that cannot reach its crewmate ends that
+    // approval: no later mark the crewmate declares can stand for words it never read.
+    if (rows.some((row) => guidanceMarkOf(row.facts) !== undefined))
+      this.core.settling.approvals.revokeMergeAuthorization(
+        taskId,
+        // i18n-exempt: an approval's ended reason, which its English-only timeline note reads (`endAuthorization`)
+        "the captain's newer words could not reach the crewmate",
+      );
     const title =
       this.core.tasks.get(taskId)?.title ?? this.core.options.tasks.get(taskId)?.title ?? taskId;
     const excerpt = capWithOverflow(laneText(rows), "escalate-guidance");

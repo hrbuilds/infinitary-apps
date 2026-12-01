@@ -506,11 +506,17 @@ export function withGuidanceMark(body: WakeBody, mark: number): TypedWake {
   };
 }
 
-/** The guidance mark a lane row's message carries, beneath the pictures that wrap it, if any. */
+/**
+ * The guidance mark a lane row's message carries, beneath the wrappers a steer can put around it -
+ * its pictures, and a tracked answer's request or cancellation - if any.
+ */
 export function guidanceMarkOf(facts: WakeFacts | undefined): number | undefined {
   if (facts?.kind === "kept-merge-guidance") return facts.mark;
   if (
-    (facts?.kind === "attachments-kept" || facts?.kind === "attachments-dropped") &&
+    (facts?.kind === "attachments-kept" ||
+      facts?.kind === "attachments-dropped" ||
+      facts?.kind === "response-request" ||
+      facts?.kind === "responses-cancelled") &&
     typeof facts.guidance !== "string"
   )
     return guidanceMarkOf(facts.guidance);

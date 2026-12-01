@@ -8,10 +8,11 @@ import { scratchDir } from "../../../tests/helpers/scratchDirs";
 import { encodeClaudeProjectDir } from "../claude/claudeTranscript";
 import { redactObserveText } from "../observe/redact";
 import { createCrewmateTranscriptResolver } from "../observe/transcriptSource";
-import { renderWake, replyWordsSpan, type TypedWake } from "../orchestrator/wakes";
+import { laneTurnText, renderWake, replyWordsSpan, type TypedWake } from "../orchestrator/wakes";
 import { EMIT_CARD_TOOL_NAME } from "../pi/cardTool";
 import { NOTE_PROGRESS_TOOL_NAME, REPORT_TOOL_NAME } from "../pi/crewmateTaskTools";
 import { OPEN_CHANGE_TOOL_NAME } from "../pi/forgeTools";
+import { InboxStore } from "../storage/inboxStore";
 import { SessionRecordStore } from "../storage/sessionRecordStore";
 import type { TaskEvent } from "../storage/taskEventStore";
 import type { TaskRecord } from "../storage/taskRecords";
@@ -410,6 +411,51 @@ describe("the Crewmate tab's transcript", () => {
     expect(sent.map(({ from }) => from)).toEqual(["captain", "app"]);
     expect(sent.map(({ text }) => text).join("\n")).not.toContain("full text:");
     expect(sent[1]?.text).not.toContain("Merge it");
+    db.close();
+  });
+
+  // INF-8057's fifth review of INF-7874 part 2: a stop before the first turn puts the brief back
+  // on the lane, and a Crewmate-tab line with files can then go out with it in one first prompt.
+  // The brief keeps its own words, the line reads as the captain's, and the files stay hidden.
+  it("reads a first prompt that carries the brief and a captain's line with files as both", () => {
+    const { dir, transcripts } = setup();
+    const db = freshDatabase();
+    seedProject(db, { id: "r1", name: "theme", path: WORKTREE, delivery: "direct-pr", addedAt: 1 });
+    const tasks = new TaskService({ db, repos: { get: () => undefined }, now: () => T0 + 30_000 });
+    tasks.create({ id: "t1", title: "Theme toggle", prompt: "p", repoId: "r1", status: "active" });
+    const inbox = new InboxStore(db, { now: () => T0 });
+    const files =
+      "[attached file: plan.md]\nThe Theme row sits under Layout.\n[truncated 0 more characters; full text: /temp/plan.md]";
+    const wake: TypedWake = { facts: { kind: "crewmate-tab-line", words: TYPED, files } };
+    const line = renderWake(wake);
+    const filesAt = line.indexOf(`\n${files}`);
+    inbox.enqueue("t1", BRIEF);
+    const id = inbox.enqueue("t1", wake);
+    tasks.turns.recordSteer("t1", {
+      // As CrewSteer records it: the files block left out where it stood.
+      text: line.slice(0, filesAt) + line.slice(filesAt + 1 + files.length),
+      filesAt,
+      actor: "captain",
+      outcome: "recorded-held",
+      via: "crewmate-tab",
+      decision: null,
+      cardId: null,
+      inboxId: id,
+      words: replyWordsSpan(wake),
+    });
+    const first = laneTurnText(inbox.pending("t1", T0));
+    expect(first).toContain(BRIEF);
+    expect(first).toContain(files);
+    writeFileSync(join(dir, `${SESSION}.jsonl`), jsonl([claude.prompt(1, first)]));
+    const events = tasks.timeline("t1").filter((event) => event.kind === "steered");
+    const lines = transcripts.of(task(), events, false).lines;
+    expect(lines.map((line) => line.kind)).toEqual(["brief", "sent"]);
+    expect(ofKind(lines, "brief")[0]?.text).toBe(BRIEF);
+    const sent = ofKind(lines, "sent");
+    expect(sent.map(({ from, text, queued }) => ({ from, text, queued }))).toEqual([
+      { from: "captain", text: TYPED, queued: false },
+    ]);
+    expect(JSON.stringify(lines)).not.toContain("full text:");
     db.close();
   });
 

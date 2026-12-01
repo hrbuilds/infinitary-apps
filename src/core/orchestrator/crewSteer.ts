@@ -71,6 +71,9 @@ export class CrewSteer {
    */
   private readonly handing = new Map<string, Promise<void>>();
 
+  /** Lane rows a native steer carries that the session has not accepted yet. */
+  private readonly steeringRows = new Set<number>();
+
   constructor(private readonly core: CrewCore) {}
 
   /** Whether the turn running now holds a steer with the captain's words (his own, or the first mate's on his turn). */
@@ -218,6 +221,11 @@ export class CrewSteer {
       return "after-files";
     }
     return this.sendSteer(taskId, message, actor, checked);
+  }
+
+  /** Whether lane row `id` rides a native steer the session has not accepted yet. */
+  steering(id: number): boolean {
+    return this.steeringRows.has(id);
   }
 
   /** Whether a hand-over of files to the task is still crossing, which holds its lane. */
@@ -764,8 +772,8 @@ export class CrewSteer {
         }
         const id = enqueue();
         if (this.core.facts.markedBehind(taskId, id)) {
-          // An older guidance mark not yet handed over - one waiting out a retry - is read first:
-          // the sweep steers this with it, in order, once it is due.
+          // An older guidance mark the conversation has not taken - one waiting out a retry or
+          // still crossing - is read first: the sweep steers this after it, in order.
           this.recordSteer(taskId, message, source, "recorded-retrying", id);
           void this.core.watch.sweepTaskLane(taskId, this.core.now());
           return "recorded-retrying";
@@ -938,6 +946,7 @@ export class CrewSteer {
     };
     task.unreadSteers.push(handed);
     const order = laneOrder(ids);
+    for (const id of ids) this.steeringRows.add(id);
     try {
       if (images) await session.steer(text, images, order);
       else if (order) await session.steer(text, undefined, order);
@@ -946,6 +955,8 @@ export class CrewSteer {
       undo();
       task.unreadSteers = task.unreadSteers.filter((steer) => steer !== handed);
       throw caught;
+    } finally {
+      for (const id of ids) this.steeringRows.delete(id);
     }
   }
 

@@ -68,6 +68,7 @@ It reads three things and stores nothing:
 The transcript's lines (`CrewLine`, `src/shared/crewTranscript.ts`):
 
 - The brief, the session's first prompt, folded to one line that opens to the whole brief.
+  A first prompt that also carries a steer - one recorded while a stop put the brief back on the lane - reads as the brief up to that steer's words, then the steer's own line, so a captain's line keeps its sender and its files stay out of view.
 - The crewmate's own words, in the app's face.
 - Every call to a tool, in two lines: the tool's name, its target - a path in the working copy relative to it, a command, a page - and the line the crewmate wrote with the call, then what it answered, folded to its first line and a count a press opens.
   A task command such as `infinitary-browser-axi` names only what it was asked to do (`infinitary-browser-axi fill`, `taskCommandShown`), never its other words, which may hold what a crewmate typed into a page (`docs/axi-commands.md`).
@@ -107,7 +108,7 @@ A card's citation reads the reply's saved caption, never its thread row with the
 A task on another computer gets each file's whole copy in its hand-over folder before the line counts as sent; a copy that cannot cross refuses the line, which stays in the box.
 A reply under a card to such a task, or a note's Got it carrying files, is refused before anything is recorded or the note closes when that computer cannot take files.
 Otherwise the reply is recorded on the lane at once, with its guidance hold, its row saying its files have not arrived, and the lane is held while they cross; then only the row's `files` fact carries them (`CrewSteer.steerReplyWithFiles`).
-Every message sent meanwhile, the captain's too, waits on the lane behind it, and guidance marks stay in order through a failed delivery's retry too (`docs/inbox.md`), so no newer guidance mark reaches the crewmate before the reply's.
+Every message sent meanwhile, the captain's too, waits on the lane behind it, and guidance marks stay in order until the conversation takes each one, through a delivery still crossing or a retry (`docs/inbox.md`), so no newer guidance mark reaches the crewmate before the reply's; guidance the lane sets aside ends the kept merge approval instead.
 A desktop view offers them only when its home lists `crewmate-tab-files`, read again each time the link to the home comes back, and refuses a line with files, or pictures alone, to a home without it, and a line longer than one frame of the link.
 The Crewmate tab and the browser's dock draw the same box, so they share one draft, one send and one refusal per task, kept in the shell's reply store under the page's queue.
 The first mate reads it on the task's timeline.

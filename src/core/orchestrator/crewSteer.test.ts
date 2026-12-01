@@ -575,6 +575,73 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     expect(told.indexOf("Merge it")).toBeLessThan(told.indexOf(`${GUIDANCE_MARK_WORDS} 2 `));
   });
 
+  // INF-8057's fifth review of INF-7874 part 2: the first mate's steer on the captain's turn wraps
+  // its mark in a tracked answer's request or cancellation, and a sweep's claim on a retry is not
+  // the conversation taking it. A newer mark waits until the older one is taken, and the kept
+  // merge stays held for both meanwhile.
+  it("keeps a newer marked answer request behind an older one a retry still carries, and steers both in order", async () => {
+    const h = await running();
+    seedDelivery(h.tasks, h.taskId, { mergeAuthorization: standingApproval() });
+    const guidance = () => h.tasks.get(h.taskId)?.delivery?.mergeAuthorization?.guidance;
+    h.crewmate.steer.mockRejectedValueOnce(new Error("The turn did not take the steer."));
+    await h.supervisor.steer.steerCrewmate(h.taskId, "Use the Layout section", "firstmate", {
+      captainWords: true,
+      response: { mode: "expected" },
+    });
+    await vi.waitFor(() => expect(steers(h, h.taskId)).toEqual(["recorded-retrying"]));
+    const requested = h.inbox.allFor(h.taskId)[0]?.facts;
+    if (requested?.kind !== "response-request") throw new Error("no tracked answer on the lane");
+
+    let refuse = (_caught: Error) => {};
+    h.crewmate.steer.mockImplementationOnce(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          refuse = reject;
+        }),
+    );
+    const sweeping = h.supervisor.watch.sweepTaskLane(h.taskId, Date.now() + 3_600_000);
+    await vi.waitFor(() => expect(h.crewmate.steer).toHaveBeenCalledTimes(2));
+    await h.supervisor.steer.steerCrewmate(h.taskId, "Merge it as it is", "firstmate", {
+      captainWords: true,
+      response: { mode: "guidance-only", cancel: [requested.requestId] },
+    });
+    await tick();
+    expect(steers(h, h.taskId)).toEqual(["recorded-retrying", "recorded-retrying"]);
+    expect(h.crewmate.steer).toHaveBeenCalledTimes(2);
+
+    refuse(new Error("The work computer did not take the steer."));
+    await sweeping;
+    expect(guidance()).toMatchObject({ latest: 2, declared: 0 });
+    await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now() + 7_200_000);
+    expect(h.crewmate.steer).toHaveBeenCalledTimes(3);
+    const told = String(h.crewmate.steer.mock.calls[2]?.[0]);
+    expect(told.indexOf("Use the Layout section")).toBeGreaterThanOrEqual(0);
+    expect(told.indexOf("Use the Layout section")).toBeLessThan(
+      told.indexOf(`${GUIDANCE_MARK_WORDS} 1 `),
+    );
+    expect(told.indexOf(`${GUIDANCE_MARK_WORDS} 1 `)).toBeLessThan(
+      told.indexOf("Merge it as it is"),
+    );
+    expect(told.indexOf("Merge it as it is")).toBeLessThan(
+      told.indexOf(`${GUIDANCE_MARK_WORDS} 2 `),
+    );
+    expect(guidance()).toMatchObject({ latest: 2, declared: 0 });
+  });
+
+  // INF-8057's fifth review of INF-7874 part 2: the captain's marked guidance the lane sets aside
+  // ends the kept merge approval it would have held, so no later mark can stand for it.
+  it("ends the kept merge approval when the captain's marked guidance is set aside", async () => {
+    const h = await running();
+    seedDelivery(h.tasks, h.taskId, { mergeAuthorization: standingApproval() });
+    h.crewmate.steer.mockRejectedValue(new Error("The turn did not take the steer."));
+    await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "Like this");
+    await vi.waitFor(() => expect(steers(h, h.taskId)).toEqual(["recorded-retrying"]));
+    for (let hour = 1; hour <= 4; hour += 1)
+      await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now() + hour * 3_600_000);
+    expect(h.inbox.allFor(h.taskId).every((row) => row.escalatedAt !== null)).toBe(true);
+    expect(h.tasks.get(h.taskId)?.delivery?.mergeAuthorization?.status).toBe("revoked");
+  });
+
   // INF-8057's review of INF-7874 part 2: a file given in the Crewmate tab's box or a card reply
   // reaches a crewmate on a computer that runs work whole, through that computer's own receiving
   // door (`PlacedTasks.sourceFile`, here in a scratch folder), before the crewmate reads it.

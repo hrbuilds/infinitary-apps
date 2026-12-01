@@ -109,32 +109,38 @@ export class CrewFacts {
 
   private dueRows(taskId: string, now: number): InboxRow[] {
     const rows = this.core.options.inbox.pending(taskId, now, { maxAttempts: INBOX_ATTEMPT_MAX });
-    // A captain's guidance mark is read in the order it was given: marked rows behind a marked one
-    // waiting out its retry wait with it, so the crewmate never declares a newer mark first.
-    const backingOff = this.core.options.inbox
-      .deliverable(taskId, INBOX_ATTEMPT_MAX)
-      .find(
-        (row) =>
-          row.nextAttemptAt !== null &&
-          row.nextAttemptAt > now &&
-          guidanceMarkOf(row.facts) !== undefined,
-      );
+    // A captain's guidance mark is read in the order it was given: marked rows wait behind an
+    // older marked one the conversation has not taken, so the crewmate never declares a newer
+    // mark first and leaves an older one unread.
+    const due = new Set(rows.map((row) => row.id));
+    const holding = this.unreadMarks(taskId).find((row) => !due.has(row.id));
     return this.served(
       taskId,
-      backingOff
-        ? rows.filter((row) => row.id < backingOff.id || guidanceMarkOf(row.facts) === undefined)
+      holding
+        ? rows.filter((row) => row.id < holding.id || guidanceMarkOf(row.facts) === undefined)
         : rows,
     );
   }
 
-  /** Whether lane row `id` carries a guidance mark behind an older marked row no turn holds yet. */
+  /** Whether lane row `id` carries a guidance mark behind an older marked row not yet taken. */
   markedBehind(taskId: string, id: number): boolean {
-    const rows = this.core.options.inbox.deliverable(taskId, INBOX_ATTEMPT_MAX);
-    const row = rows.find((candidate) => candidate.id === id);
-    return (
-      guidanceMarkOf(row?.facts) !== undefined &&
-      rows.some((older) => older.id < id && guidanceMarkOf(older.facts) !== undefined)
-    );
+    const marked = this.unreadMarks(taskId);
+    return marked.some((row) => row.id === id) && marked.some((older) => older.id < id);
+  }
+
+  /**
+   * The lane's marked rows the conversation has not taken, oldest first: due, waiting out a
+   * retry, spent or stuck at its provider, or carried by a steer the session has not accepted
+   * yet. A row set aside ends its kept approval instead (`CrewWatch.escalateTaskGuidance`).
+   */
+  private unreadMarks(taskId: string): InboxRow[] {
+    const inbox = this.core.options.inbox;
+    return [
+      ...inbox.allFor(taskId).filter((row) => row.escalatedAt === null),
+      ...inbox.inFlight(taskId).filter((row) => this.core.steer.steering(row.id)),
+    ]
+      .filter((row) => guidanceMarkOf(row.facts) !== undefined)
+      .sort((a, b) => a.id - b.id);
   }
 
   /**
