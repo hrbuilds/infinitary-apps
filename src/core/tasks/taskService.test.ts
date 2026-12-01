@@ -1447,3 +1447,27 @@ describe("guidance kept for a task's next turn", () => {
     expect(tasks.turns.queuedSteersAmong("t", [7])).toEqual([]);
   });
 });
+
+// INF-8057's third review of INF-7874 part 2: a captain's line whose words the record redacts still
+// names where its left-out files stood, so its transcript reads it as the captain's line.
+describe("a captain's steer with files left out of its record", () => {
+  it("keeps where the files stood once the words before them are redacted", () => {
+    const { tasks, tick } = setup();
+    tasks.create({ id: "t", title: "T", prompt: "p", repoId: "r1", status: "active" });
+    tick();
+    const head = "Use sk-ant-api03-SECRETVALUE now";
+    tasks.turns.recordSteer("t", {
+      text: `${head}\nSettings, below`,
+      filesAt: head.length,
+      actor: "captain",
+      outcome: "mid-turn",
+      via: "crewmate-tab",
+      decision: null,
+      cardId: null,
+      inboxId: 7,
+    });
+    const event = tasks.timeline("t").find((entry) => entry.kind === "steered");
+    expect(event?.text).toBe("Use [redacted api key] now\nSettings, below");
+    expect(event?.data?.filesAt).toBe("Use [redacted api key] now".length);
+  });
+});

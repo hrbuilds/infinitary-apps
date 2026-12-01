@@ -366,23 +366,32 @@ function sentLines(
   steers: readonly TaskEvent[],
   delivered: Set<number>,
 ): CrewLine[] {
-  const carries = (steer: TaskEvent) => {
+  // The record keeps a steer's text redacted, so it is found in the prompt as redacted.
+  const prompt = redactObserveText(text);
+  // Where in the prompt a steer stands, each place read once, so two steers with the same words
+  // (two lines of pictures or files alone) are two places, never one place twice.
+  const taken = new Set<number>();
+  const carries = (claim: boolean) => (steer: TaskEvent) => {
     const at = steer.data?.filesAt;
-    if (typeof at !== "number" || at < 0 || at > steer.text.length)
-      return steer.text.trim() && text.includes(steer.text.trim());
+    const split = typeof at === "number" && at >= 0 && at <= steer.text.length;
     // The record left the files block out at `filesAt`; the prompt holds both sides around it.
-    const head = steer.text.slice(0, at).trim();
-    const start = head ? text.indexOf(head) : -1;
-    return start >= 0 && text.includes(steer.text.slice(at).trim(), start + head.length);
+    const head = (split ? steer.text.slice(0, at) : steer.text).trim();
+    const tail = split ? steer.text.slice(at).trim() : "";
+    if (!head && !tail) return false;
+    for (let start = prompt.indexOf(head); start >= 0; start = prompt.indexOf(head, start + 1)) {
+      if (taken.has(start)) continue;
+      if (tail && !prompt.includes(tail, start + head.length)) return false;
+      if (claim) taken.add(start);
+      return true;
+    }
+    return false;
   };
-  const fresh = steers.filter((steer) => !delivered.has(steer.id) && carries(steer));
+  const fresh = steers.filter((steer) => !delivered.has(steer.id) && carries(true)(steer));
   // A steer the crewmate was sent again - a turn's end took it back and sent it
   // as the next turn - reads as its sender's line again, never as the app's.
-  const carried = fresh.length > 0 ? fresh : steers.filter(carries);
+  const carried = fresh.length > 0 ? fresh : steers.filter(carries(false));
   if (carried.length === 0) {
-    return [
-      { kind: "sent", id, at, from: "app", text: bounded(redactObserveText(text)), queued: false },
-    ];
+    return [{ kind: "sent", id, at, from: "app", text: bounded(prompt), queued: false }];
   }
   return carried.map((steer, index) => {
     delivered.add(steer.id);

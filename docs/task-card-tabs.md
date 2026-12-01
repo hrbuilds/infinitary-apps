@@ -101,9 +101,12 @@ The box takes pasted, dropped and chosen pictures and files as a card's reply do
 They wait under the page's own queue, beside its notes, so the box's pictures and the pictures its notes mark share one message's four (`pictures-max`), and Enter sends pictures or files with nothing typed.
 They ride `inf:task:steer`'s third value (`images`, `files`), and each file reaches the crewmate as it does under a card: its name, its start and where its whole text is kept.
 The files sit in the wake's own `files` fact, after the captain's words and outside their span, so nothing cites a file's text as words the captain typed; a reply under a card keeps its files the same way.
-The timeline's steered event leaves the files block out of its text and names where it stood (`filesAt`), so the transcript still matches the line in the crewmate's prompt, and a card's citation reads the reply's saved caption, never its thread row with the files.
+The timeline's steered event leaves the files block out of its text and names where it stood (`filesAt`), each side redacted alone, so the transcript still matches the line in the crewmate's prompt, read redacted, each place in a prompt once, so two lines of files alone are two lines.
+A card's citation reads the reply's saved caption, never its thread row with the files; a row saved before the caption was has unknown words, never cited.
 A task on another computer gets each file's whole copy in its hand-over folder before the line counts as sent; a copy that cannot cross refuses the line, which stays in the box.
-A reply under a card to such a task is refused before its thread records it when that computer cannot take files; otherwise it is recorded on the lane at once, with its guidance hold, behind a line about the files, and the lane is held while they cross (`CrewSteer.steerReplyWithFiles`).
+A reply under a card to such a task, or a note's Got it carrying files, is refused before anything is recorded or the note closes when that computer cannot take files.
+Otherwise the reply is recorded on the lane at once, with its guidance hold, its row saying its files have not arrived, and the lane is held while they cross; the row then carries them in that place (`CrewSteer.steerReplyWithFiles`).
+Every message sent meanwhile, the captain's too, waits on the lane behind it, so no newer guidance mark reaches the crewmate before the reply's.
 A desktop view offers them only when its home lists `crewmate-tab-files`, read again each time the link to the home comes back, and refuses a line with files, or pictures alone, to a home without it, and a line longer than one frame of the link.
 The Crewmate tab and the browser's dock draw the same box, so they share one draft, one send and one refusal per task, kept in the shell's reply store under the page's queue.
 The first mate reads it on the task's timeline.

@@ -27,9 +27,9 @@ import type { ModelWaitCause } from "./taskMoves";
  * runs behind the first mate's answer, it waits to start by itself, or its
  * start failed and it waits open for update_task start_now - so
  * the message waits durably on the task's lane and its crewmate reads it
- * right after its brief once it starts. `after-files`: the first mate's
- * message is recorded on the task's lane, which is held while its earlier
- * message with files is still being handed over, so the crewmate reads them
+ * right after its brief once it starts. `after-files`: the message is
+ * recorded on the task's lane, which is held while an earlier message with
+ * files is still being handed over, so the crewmate reads them
  * in the order they were sent. `recorded-held`: the task's lane is held
  * (`LaneHold`: a cut-off on its account, its computer out of reach, an
  * update, a move, a hand-over or a cost limit), so the message is kept on

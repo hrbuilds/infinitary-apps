@@ -209,9 +209,10 @@ export class CrewSteer {
     } = {},
   ): Promise<SteerDelivery> {
     const checked = this.checkSteer(taskId, actor, source);
-    // A first mate message after one still waiting on its files is recorded
-    // now and read after it, in the order the first mate sent them.
-    if (actor === "firstmate" && this.handingOver(taskId)) {
+    // A message after one still waiting on its files is recorded now and read after it, in the
+    // order sent: a captain's later line steered into the turn first would carry a newer guidance
+    // mark the crewmate could declare before reading the earlier reply's.
+    if (this.handingOver(taskId)) {
       await this.sendSteer(taskId, message, actor, checked, true);
       return "after-files";
     }
@@ -229,6 +230,8 @@ export class CrewSteer {
     actor: "firstmate" | "captain",
     source: CheckedSteerSource,
     held = false,
+    /** Hears the lane row a held message was recorded on. */
+    onHeld?: (inboxId: number) => void,
   ): Promise<SteerDelivery> {
     // A steer answers a lane stuck at its provider: what it kept goes again
     // with the new words (docs/inbox.md, "Stuck at its provider").
@@ -255,6 +258,7 @@ export class CrewSteer {
       source.response,
       source.behind,
       held,
+      onHeld,
     );
   }
 
@@ -504,6 +508,7 @@ export class CrewSteer {
      * it crosses (`handingOver`), which delivers it when it ends.
      */
     held = false,
+    onHeld?: (inboxId: number) => void,
   ): Promise<SteerDelivery> {
     // Behind a hand-over still crossing, every steer is recorded now and read after it.
     const holds = held || this.handingOver(taskId);
@@ -721,6 +726,7 @@ export class CrewSteer {
         if (refused) throw new Error(refused);
       }
       const id = enqueue();
+      onHeld?.(id);
       this.recordSteer(taskId, message, source, "recorded-held", id);
       return "recorded-held";
     }
@@ -975,14 +981,6 @@ export class CrewSteer {
   }
 
   /**
-   * A line the captain typed in the task card's Crewmate tab
-   * (docs/task-card-tabs.md, "Typing"): his steer on the crewmate's own
-   * lane, as a reply under its card is, with his words verbatim, and one
-   * feed line. Firstmate is not in the loop; it reads the steer on the
-   * task's timeline. A task no crewmate can be told anything about refuses
-   * in words and writes nothing.
-   */
-  /**
    * Why a captain's message with text files cannot reach this task's computer, answered before
    * the message is accepted: a work computer whose Infinitary takes no hand-over files.
    */
@@ -1027,9 +1025,9 @@ export class CrewSteer {
   /**
    * A captain's reply under a card with text files, already accepted on its thread: on this
    * computer the files ride the reply; to a task on another computer the reply is recorded on
-   * its lane now, with its guidance hold, behind a line about the files, and the lane is held
-   * while they cross, as a first mate's files_from hand-over holds it. The line then carries the
-   * files; one that fails leaves it saying they did not arrive, and `failed` hears why.
+   * its lane now, with its guidance hold, saying its files have not arrived, and the lane is held
+   * while they cross, as a first mate's files_from hand-over holds it. Its row then carries the
+   * files in that place; a copy that fails leaves it saying so, and `failed` hears why.
    */
   async steerReplyWithFiles(
     taskId: string,
@@ -1044,35 +1042,61 @@ export class CrewSteer {
       return;
     }
     const checked = this.checkSteer(taskId, "captain", source);
-    let resolveLine: (inboxId: number) => void = () => {};
-    const line = new Promise<number>((resolve) => {
-      resolveLine = resolve;
+    let resolveRow: (inboxId: number) => void = () => {};
+    const row = new Promise<number>((resolve) => {
+      resolveRow = resolve;
     });
     const before = this.handing.get(taskId) ?? Promise.resolve();
     const crossing = before.then(async () => {
-      const lineId = await line;
-      if (lineId < 0) return;
+      const rowId = await row;
+      if (rowId < 0) return;
       try {
-        const there = await this.crewmateFiles(taskId, block, kept);
-        if (!this.core.options.inbox.revise(lineId, there))
-          this.core.options.inbox.enqueue(taskId, there);
+        this.reviseFiles(rowId, await this.crewmateFiles(taskId, block, kept));
       } catch (caught) {
         failed(caught instanceof Error ? caught.message : String(caught));
       }
     });
     this.handing.set(taskId, crossing);
     void crossing.then(() => this.handOverEnded(taskId, crossing));
-    const lineId = this.core.options.inbox.enqueue(taskId, CAPTAIN_FILES_MISSING);
+    let rowId = -1;
     try {
-      await this.sendSteer(taskId, reply(), "captain", checked, true);
-    } catch (caught) {
-      this.core.options.inbox.withdraw([lineId]);
-      resolveLine(-1);
-      throw caught;
+      await this.sendSteer(taskId, reply(CAPTAIN_FILES_MISSING), "captain", checked, true, (id) => {
+        rowId = id;
+      });
+    } finally {
+      resolveRow(rowId);
     }
-    resolveLine(lineId);
   }
 
+  /**
+   * A held reply's row, its files arrived: the words saying they had not are replaced by what
+   * they are now, wherever the row's facts wrap the reply (a guidance mark, kept pictures).
+   */
+  private reviseFiles(rowId: number, there: string): void {
+    const kept = this.core.options.inbox.get(rowId);
+    if (!kept?.facts || kept.deliveredAt !== null) return;
+    const swap = (value: unknown): unknown =>
+      value === CAPTAIN_FILES_MISSING
+        ? there
+        : Array.isArray(value)
+          ? value.map(swap)
+          : value && typeof value === "object"
+            ? Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, swap(inner)]))
+            : value;
+    this.core.options.inbox.revise(rowId, {
+      facts: swap(kept.facts) as typeof kept.facts,
+      ...(kept.ways ? { ways: kept.ways } : {}),
+    });
+  }
+
+  /**
+   * A line the captain typed in the task card's Crewmate tab
+   * (docs/task-card-tabs.md, "Typing"): his steer on the crewmate's own
+   * lane, as a reply under its card is, with his words verbatim, and one
+   * feed line. Firstmate is not in the loop; it reads the steer on the
+   * task's timeline. A task no crewmate can be told anything about refuses
+   * in words and writes nothing.
+   */
   async steerFromCrewmateTab(
     taskId: string,
     words: string,
@@ -1156,15 +1180,15 @@ export class CrewSteer {
   }
 }
 
+/** Where a captain's reply carries its files while they cross, as it reads if they never arrive. */
+const CAPTAIN_FILES_MISSING =
+  // i18n-exempt: served to the crewmate, never shown to a person
+  "The captain sent text files with this message, but they did not arrive on this computer. If you need them, say so in your report.";
+
 /**
  * The line a hand-over's message is read after while its files cross, as it
  * stands if they never arrive: a quit or a failure leaves it so.
  */
-/** The line before a captain's reply whose files are crossing, as it reads if they never arrive. */
-const CAPTAIN_FILES_MISSING =
-  // i18n-exempt: served to the crewmate, never shown to a person
-  "The captain sent text files with the message below, but they did not arrive on this computer. If you need them, say so in your report.";
-
 function handoverMissingLine(from: string): string {
   return `Files from ${from} were to come with the message below, but they did not arrive. If you need them, say so in your report.`;
 }

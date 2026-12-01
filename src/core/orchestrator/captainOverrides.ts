@@ -811,9 +811,9 @@ export class CaptainOverrides {
       .messages(card.id)
       .findLast((message) => message.who === "captain");
     // A reply's attached files are never the captain's words: read what they typed where the
-    // row kept it apart from what rode along.
-    const caption = reply ? this.host.captainCaption(card.id, reply.id) : undefined;
-    const typed = (caption ?? reply?.text)?.trim();
+    // row kept it apart from what rode along. An older row kept no such caption, and its text may
+    // hold a file's contents, so its words are unknown, never read from that text.
+    const typed = reply ? this.host.captainCaption(card.id, reply.id)?.trim() : undefined;
     const past = this.host.cards.past(card.id);
     const ending = past?.ending;
     const clicked =

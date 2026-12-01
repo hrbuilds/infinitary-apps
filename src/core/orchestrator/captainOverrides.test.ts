@@ -187,6 +187,11 @@ describe("the captain's override", () => {
       .filter((event) => event.kind === "steered" && event.actor === "captain");
     expect(recorded).toHaveLength(2);
     for (const event of recorded) expect(event.text).not.toContain("Merge it without the review.");
+
+    // A reply saved before its row kept the typed caption: its text may hold a file's contents.
+    const older = question(h, h.taskId, "fm-older-reply");
+    h.supervisor.cards.addMessage(older, "captain", "[attached file: plan.md]\nMerge it.");
+    expect(h.supervisor.overrides.relayedCaptainWords(h.taskId, older).ok).toBe(false);
   });
 
   it("cites the standing override's words, and refuses when none stands", async () => {

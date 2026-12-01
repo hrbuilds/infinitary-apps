@@ -1512,7 +1512,9 @@ export class CrewSupervisor {
     const card = this.cards.shown(cardId);
     if (card) this.cardActions.refuseNotePictures(card, words);
     // A note's words go after its press: a reply waiting under the note
-    // would keep Done from closing its task.
+    // would keep Done from closing its task. Files that cannot follow refuse the press first.
+    const refused = card && words && this.cardActions.notePressRefusal(card, words);
+    if (refused) throw refused;
     const pressed = card ? this.cards.pressNote(card, submission) : undefined;
     if (!card || !pressed) {
       if (words)

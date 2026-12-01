@@ -4,6 +4,7 @@ import type { CrewLine } from "@shared/crewTranscript";
 import { describe, expect, it } from "vitest";
 import { scratchDir } from "../../../tests/helpers/scratchDirs";
 import { encodeClaudeProjectDir } from "../claude/claudeTranscript";
+import { redactObserveText } from "../observe/redact";
 import { createCrewmateTranscriptResolver } from "../observe/transcriptSource";
 import { renderWake, replyWordsSpan, type TypedWake } from "../orchestrator/wakes";
 import { EMIT_CARD_TOOL_NAME } from "../pi/cardTool";
@@ -314,6 +315,50 @@ describe("the Crewmate tab's transcript", () => {
     expect(sent.map(({ from, text, queued }) => ({ from, text, queued }))).toEqual([
       { from: "captain", text: TYPED, queued: false },
     ]);
+  });
+
+  // INF-8057's third review of INF-7874 part 2: a prompt carrying a captain's files is read as
+  // the captain's line even where the record redacted their words, and two lines of files alone
+  // are two lines, so neither prompt shows its files' text or path as the app's own line.
+  it("reads a line of files alone and a redacted line with files as the captain's, one prompt each", () => {
+    const { dir, transcripts } = setup();
+    const files = (name: string) =>
+      `[attached file: ${name}]\nThe Theme row sits under Layout.\n[truncated 0 more characters; full text: /temp/${name}]`;
+    const recorded = (id: number, seconds: number, wake: TypedWake, kept: string): TaskEvent => {
+      const prompt = renderWake(wake);
+      const at = prompt.indexOf(`\n${kept}`);
+      const base = steer(id, seconds, wake, "crewmate-tab");
+      // As the record keeps it: the files block left out, each side redacted alone.
+      const head = redactObserveText(prompt.slice(0, at));
+      return {
+        ...base,
+        text: head + redactObserveText(prompt.slice(at + 1 + kept.length)),
+        data: { ...base.data, filesAt: head.length },
+      };
+    };
+    const secret = "Use sk-ant-api03-SECRETVALUE for the probe";
+    const given = [
+      { words: "", files: files("one.md") },
+      { words: "", files: files("two.md") },
+      { words: secret, files: files("three.md") },
+    ];
+    const lines: TypedWake[] = given.map((line) => ({
+      facts: { kind: "crewmate-tab-line", ...line },
+    }));
+    const events = lines.map((wake, index) =>
+      recorded(index + 1, 20 + index * 10, wake, given[index]?.files ?? ""),
+    );
+    writeFileSync(
+      join(dir, `${SESSION}.jsonl`),
+      jsonl([
+        claude.prompt(1, BRIEF),
+        ...lines.map((wake, index) => claude.prompt(21 + index * 10, renderWake(wake))),
+      ]),
+    );
+    const sent = ofKind(transcripts.of(task(), events, false).lines, "sent");
+    expect(sent.map(({ from }) => from)).toEqual(["captain", "captain", "captain"]);
+    expect(sent.map(({ text }) => text).join("\n")).not.toContain("full text:");
+    expect(sent[2]?.text).toContain("[redacted api key]");
   });
 
   it("shows what the session holds as the Claude client's own file and the app's copy of it stand in for each other", () => {

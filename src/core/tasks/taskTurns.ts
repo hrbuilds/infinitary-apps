@@ -652,7 +652,13 @@ export class TaskTurns {
     const run = this.writer.write((): number | undefined => {
       if (!this.writer.store.get(id)) return undefined;
       this.writer.patch(id, { updatedAt: at });
-      const text = redactObserveText(withoutOutsideWords(input.text, at));
+      const redact = (part: string) => redactObserveText(withoutOutsideWords(part, at));
+      // Each side of the left-out files block is redacted alone, so where it stood holds in the
+      // text kept, which the transcript matches against the prompt around it.
+      const head =
+        input.filesAt === undefined ? undefined : redact(input.text.slice(0, input.filesAt));
+      const text =
+        head === undefined ? redact(input.text) : head + redact(input.text.slice(input.filesAt));
       const data: SteerEventData = {
         outcome: input.outcome,
         via: input.via,
@@ -662,7 +668,7 @@ export class TaskTurns {
         ...(input.panel ? { panel: input.panel } : {}),
         // The span stands only on the text it was measured on.
         ...(input.words && text === input.text ? { words: input.words } : {}),
-        ...(input.filesAt !== undefined && text === input.text ? { filesAt: input.filesAt } : {}),
+        ...(head !== undefined ? { filesAt: head.length } : {}),
         ...(input.actor === "captain" && input.pictures?.length
           ? { pictures: input.pictures }
           : {}),

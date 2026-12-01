@@ -665,6 +665,11 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
           files,
         ),
       ).toThrow("Update Infinitary on the work computer");
+      // Got it with the same files is refused before it closes the note, which stays up.
+      expect(() => h.supervisor.pressNote(cardId, undefined, { answers: [], files })).toThrow(
+        "Update Infinitary on the work computer",
+      );
+      expect(h.supervisor.cards.shown(cardId)?.id).toBe(cardId);
       expect(captainLines()).toEqual([]);
 
       h.takes();
@@ -682,14 +687,24 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
       expect(steers(h, h.taskId)).toEqual(["recorded-held"]);
       expect(h.supervisor.steer.handingOver(h.taskId)).toBe(true);
       expect(h.crewmate.steer).not.toHaveBeenCalled();
+      // A later line waits behind the reply: steered into the turn first, its newer guidance mark
+      // could be declared before the reply's was read.
+      expect(await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "Merge it")).toEqual({
+        ok: true,
+      });
+      expect(steers(h, h.taskId)).toEqual(["recorded-held", "recorded-held"]);
+      expect(h.crewmate.steer).not.toHaveBeenCalled();
 
       h.release();
       await vi.waitFor(() => expect(h.supervisor.steer.handingOver(h.taskId)).toBe(false));
       expect(readFileSync(h.there, "utf8")).toBe(notes);
       await vi.waitFor(() => expect(h.crewmate.steer).toHaveBeenCalledTimes(1));
       const told = String(h.crewmate.steer.mock.calls[0]?.[0]);
-      expect(told.indexOf(`full text: ${h.there}]`)).toBeGreaterThanOrEqual(0);
-      expect(told.indexOf(`full text: ${h.there}]`)).toBeLessThan(told.indexOf("Like this"));
+      // The reply's own row carries its files, after its words and before the later line.
+      expect(told.indexOf("Like this")).toBeGreaterThanOrEqual(0);
+      expect(told.indexOf("Like this")).toBeLessThan(told.indexOf(`full text: ${h.there}]`));
+      expect(told.indexOf(`full text: ${h.there}]`)).toBeLessThan(told.indexOf("Merge it"));
+      expect(told).not.toContain("did not arrive");
     });
   });
 });
