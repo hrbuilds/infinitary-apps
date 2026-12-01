@@ -351,13 +351,15 @@ class ClaudeSessionMapper {
         this.stamped = key;
       }
     }
-    this.out.push(
-      message(entry, {
+    this.out.push({
+      ...message(entry, {
         role: "user",
         content: userContent(content),
         ...(commandMode === CLIENT_NOTICE ? { commandMode } : {}),
       }),
-    );
+      // The uuid the session served it under, which its read names (`input_read`'s entry).
+      ...(typeof servedUuid === "string" ? { served: servedUuid } : {}),
+    });
   }
 
   push(entry: JsonRecord): void {

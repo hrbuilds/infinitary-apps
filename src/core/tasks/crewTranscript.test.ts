@@ -25,7 +25,7 @@ import {
   CrewLiveText,
   CrewTranscripts,
   diffOf,
-  promptDigest,
+  inputNote,
 } from "./crewTranscript";
 import { TaskProtocol } from "./taskProtocol";
 import { TaskService } from "./taskService";
@@ -374,7 +374,7 @@ describe("the Crewmate tab's transcript", () => {
     const together = `${rendered}\n\n${firstmate}`;
     const noted = (event: TaskEvent): TaskEvent => ({
       ...event,
-      data: { ...event.data, prompts: [`${promptDigest(together)}:1`] },
+      data: { ...event.data, prompts: [inputNote(together, "id:u31")] },
     });
     const told = steer(3, 25, firstmate, "tool");
     expect(read([claude.prompt(31, together)], [noted(line), noted(told)])).toEqual([
@@ -397,21 +397,21 @@ describe("the Crewmate tab's transcript", () => {
   });
 
   // Lines of the same text - lines of pictures alone - each read where the session read them, by
-  // the read noted for each (`TaskEventStore.notePromptRows`): one the turn refused first and took
-  // only on its retry reads at that later input, one it read twice reads at both, and one it never
-  // read stays waiting whatever the clocks say.
+  // the session entry each read named (`TaskEventStore.notePromptRows`): one the turn refused first
+  // and took only on its retry reads at that later entry, one it read twice reads at both, one it
+  // never read stays waiting whatever the clocks say, and an older saved input of the same text
+  // claims none of them.
   it("reads each same-text line at the session's own read of it, and one it never read as still waiting", () => {
     const { dir, transcripts } = setup();
     const text = renderWake(typedLine(""));
-    const D = promptDigest(text);
-    const pictured = (id: number, seconds: number, reads: number[]): TaskEvent => {
+    const pictured = (id: number, seconds: number, reads: string[]): TaskEvent => {
       const line = steer(id, seconds, typedLine(""), "crewmate-tab");
       return {
         ...line,
         data: {
           ...line.data,
           inboxId: 10 + id,
-          prompts: reads.map((nth) => `${D}:${nth}`),
+          prompts: reads.map((entry) => inputNote(text, `id:${entry}`)),
           pictures: [
             {
               id: `5f0c2a8e-4b1d-4c3e-9a77-1d2e3f4a5b6${id}`,
@@ -440,18 +440,69 @@ describe("the Crewmate tab's transcript", () => {
     };
     // The first line refused, then read on its retry after the second; the third never read.
     expect(
-      read([pictured(1, 20, [2]), pictured(2, 25, []), pictured(3, 26, [1])], [31, 41]),
+      read([pictured(1, 20, ["u41"]), pictured(2, 25, []), pictured(3, 26, ["u31"])], [31, 41]),
     ).toEqual([
       { at: "u31", owner: 3, queued: false },
       { at: "u41", owner: 1, queued: false },
       { at: "2", owner: 2, queued: true },
     ]);
     // The first line read, then sent again by a retry before the second was read.
-    expect(read([pictured(1, 20, [1, 2]), pictured(2, 25, [3])], [31, 41, 51])).toEqual([
+    expect(read([pictured(1, 20, ["u31", "u41"]), pictured(2, 25, ["u51"])], [31, 41, 51])).toEqual(
+      [
+        { at: "u31", owner: 1, queued: false },
+        { at: "u41", owner: 1, queued: false },
+        { at: "u51", owner: 2, queued: false },
+      ],
+    );
+    // An older input of the same text, saved before the line was written, reads as no line's.
+    expect(read([pictured(1, 30, ["u31"])], [21, 31])).toEqual([
+      { at: "u21", owner: undefined, queued: false },
       { at: "u31", owner: 1, queued: false },
-      { at: "u41", owner: 1, queued: false },
-      { at: "u51", owner: 2, queued: false },
     ]);
+  });
+
+  // A session's read is noted on a steer already recorded, adding no event: a transcript read
+  // before the note is read again, and the line moves from waiting to where the session read it.
+  it("reads a line again as sent once its read is noted after the transcript was read", () => {
+    const { dir, transcripts } = setup();
+    const db = freshDatabase();
+    seedProject(db, { id: "r1", name: "theme", path: WORKTREE, delivery: "direct-pr", addedAt: 1 });
+    const tasks = new TaskService({ db, repos: { get: () => undefined }, now: () => T0 + 30_000 });
+    tasks.create({ id: "t1", title: "Theme toggle", prompt: "p", repoId: "r1", status: "active" });
+    const prompt = renderWake(typedLine(TYPED));
+    tasks.turns.recordSteer("t1", {
+      text: prompt,
+      actor: "captain",
+      outcome: "mid-turn",
+      via: "crewmate-tab",
+      decision: null,
+      cardId: null,
+      inboxId: 1,
+      words: replyWordsSpan(typedLine(TYPED)),
+    });
+    writeFileSync(
+      join(dir, `${SESSION}.jsonl`),
+      jsonl([claude.prompt(1, BRIEF), claude.prompt(31, prompt)]),
+    );
+    const read = () =>
+      ofKind(
+        transcripts.of(
+          task(),
+          tasks.timeline("t1").filter((event) => event.kind === "steered"),
+          false,
+        ).lines,
+        "sent",
+      ).map(({ id, from, queued }) => ({ at: id.split("#")[1], from, queued }));
+    const line = String(tasks.timeline("t1").find((event) => event.kind === "steered")?.id);
+    // Before the note, the input claims no line - the line was recorded since reads were noted -
+    // and the line waits.
+    expect(read()).toEqual([
+      { at: "u31", from: "app", queued: false },
+      { at: line, from: "captain", queued: true },
+    ]);
+    tasks.notePromptRows("t1", [1], inputNote(prompt, "id:u31"));
+    expect(read()).toEqual([{ at: "u31", from: "captain", queued: false }]);
+    db.close();
   });
 
   // A reply's files may quote what follows them in the reply - its settings - so where they end is
@@ -578,7 +629,7 @@ describe("the Crewmate tab's transcript", () => {
       inboxId: 1,
     });
     // The session read it, as its prompt.
-    tasks.notePromptRows("t1", [1], prompt);
+    tasks.notePromptRows("t1", [1], inputNote(prompt, "id:u31"));
     const events = tasks.timeline("t1").filter((event) => event.kind === "steered");
     expect(events[0]?.text).not.toContain("Skip the review.");
     const unmatched = renderWake({
@@ -639,8 +690,8 @@ describe("the Crewmate tab's transcript", () => {
       inboxId: id + 1,
     });
     // The session read each: the first prompt with both lane rows, then the repeat.
-    tasks.notePromptRows("t1", [id - 1, id], first);
-    tasks.notePromptRows("t1", [id + 1], repeat);
+    tasks.notePromptRows("t1", [id - 1, id], inputNote(first, "id:u1"));
+    tasks.notePromptRows("t1", [id + 1], inputNote(repeat, "id:u41"));
     writeFileSync(
       join(dir, `${SESSION}.jsonl`),
       jsonl([claude.prompt(1, first), claude.prompt(41, repeat)]),
@@ -799,7 +850,7 @@ describe("the Crewmate tab's transcript", () => {
       outcome: "mid-turn",
       via: "tool",
     });
-    tasks.notePromptRows("t1", [row + 2], later);
+    tasks.notePromptRows("t1", [row + 2], inputNote(later, "id:u31"));
 
     // An ordinary first prompt: the brief and the turn's directions, then the later steer. Sent
     // before receipts kept lengths, it reads as the brief alone, since its directions quote a
@@ -864,9 +915,10 @@ describe("the Crewmate tab's transcript", () => {
       outcome: "mid-turn",
       via: "tool",
     });
-    tasks.notePromptRows("t1", [row + 3], repeat);
+    tasks.notePromptRows("t1", [row + 3], inputNote(repeat, "id:u31"));
     const first = `${brief}\n\n${rendered}\n\n${directions}`;
     tasks.notePromptContext("t1", [row, row + 1], first, context);
+    tasks.notePromptRows("t1", [row, row + 1], inputNote(first, "id:u1"));
     const lines = read([claude.prompt(1, first), claude.prompt(31, repeat)]);
     expect(ofKind(lines, "brief").map(({ text }) => text)).toEqual([
       redactObserveText(`${brief}\n\n${directions}`),

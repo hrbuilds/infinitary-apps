@@ -250,7 +250,11 @@ it("still reports a prompt acknowledgement arriving after idle", async () => {
   try {
     await session.prompt(text);
     await session.detach();
-    expect(events).toContainEqual({ type: "input_read", textSha256: sha256(text) });
+    expect(events).toContainEqual({
+      type: "input_read",
+      textSha256: sha256(text),
+      entry: expect.stringMatching(/^id:./),
+    });
   } finally {
     session.dispose();
     await session.closed();

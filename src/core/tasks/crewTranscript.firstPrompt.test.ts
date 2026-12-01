@@ -22,7 +22,7 @@ import { initOverflowDir } from "../overflow";
 import { NotOpenThere } from "../placed/crewMachines";
 import type { TaskEvent } from "../storage/taskEventStore";
 import type { TaskRecord } from "../storage/taskRecords";
-import { CrewTranscripts, promptDigest } from "./crewTranscript";
+import { CrewTranscripts, inputNote } from "./crewTranscript";
 
 fakeCrewTimersEachTest();
 
@@ -58,7 +58,8 @@ describe("the Crewmate tab's first prompt, as the crew assembles it", () => {
     // and a second request is pending by the time the crew sends the brief and the line again.
     const later = "Is the toggle on the Layout page?";
     const { prompt } = crewmate;
-    // The session holds only the prompts it accepted, as its record does, and says it read each.
+    // The session holds only the prompts it accepted, as its record does, and says it read each
+    // under the uuid its record saves it by.
     const accepted: string[] = [];
     crewmate.prompt = (text, images) => {
       if (crewmate.promptCalls.length > 0) {
@@ -67,11 +68,14 @@ describe("the Crewmate tab's first prompt, as the crew assembles it", () => {
         crewmate.emit({
           type: "input_read",
           textSha256: createHash("sha256").update(text).digest("hex"),
+          entry: `id:u${accepted.length}`,
         });
         return done;
       }
       crewmate.promptCalls.push(text);
       h.inbox.markDelivered([h.inbox.requestResponse(taskId, later).inboxId]);
+      // A model request begins before the session refuses the prompt: no receipt of it.
+      crewmate.emit({ type: "request_started" });
       return Promise.reject(new NotOpenThere(taskId));
     };
     expect(
@@ -92,7 +96,7 @@ describe("the Crewmate tab's first prompt, as the crew assembles it", () => {
     const line = h.tasks
       .timeline(taskId)
       .find((event) => event.kind === "steered" && event.actor === "captain");
-    expect(line?.data?.prompts).toEqual([`${promptDigest(first)}:1`]);
+    expect(line?.data?.prompts).toEqual([inputNote(first, "id:u1")]);
     // Once that turn ends, the first mate sends the file's own words: they read only where sent.
     const repeat = "The Theme row sits under Layout.";
     crewmate.emit({ type: "turn_end", taskId });

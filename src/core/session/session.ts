@@ -328,8 +328,12 @@ export type SessionEvent =
   | { type: "turn_closed"; text?: string }
   /** A model request began: the watched request clock starts over. */
   | { type: "request_started" }
-  /** A prompt or steer entered the model context, not merely the send queue. Owner-only. */
-  | { type: "input_read"; textSha256: string }
+  /**
+   * A prompt or steer entered the model context, not merely the send queue. Owner-only. `entry`
+   * names the session record's entry that holds it, where the backend knows it: `id:<entry id>`,
+   * or `after:<entry id>` for the entry written next after that one.
+   */
+  | { type: "input_read"; textSha256: string; entry?: string }
   /**
    * The backend resumed work on its own (a Claude background continuation),
    * or a conversation on another computer runs a turn this owner did not

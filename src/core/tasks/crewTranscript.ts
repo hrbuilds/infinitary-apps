@@ -102,6 +102,8 @@ export class CrewTranscripts {
     const revision = [
       ...sessions.map((session) => `${basename(session.path)}:${session.generation}`),
       `s${steers.length}:${steers.at(-1)?.id ?? 0}`,
+      // A read noted on a steer already recorded changes where it reads, though no event was added.
+      `r${steers.reduce((count, steer) => count + (readsOf(steer)?.length ?? 0), 0)}`,
       `i${stops.length}`,
       closed ? "closed" : "open",
     ].join("|");
@@ -286,8 +288,6 @@ export function transcriptLines(
   /** The newest time a prompt reached the crewmate: a later steer is still on its way. */
   let lastPrompt = Number.NEGATIVE_INFINITY;
   let briefed = false;
-  // How many inputs of each text the session holds so far: its nth reads with the nth noted read.
-  const reads = new Map<string, number>();
   // The first prompt is the brief; its receipt, when kept, is the brief it served.
   const receipt = servedBrief ?? null;
   let clock = 0;
@@ -310,10 +310,14 @@ export function transcriptLines(
         const text = textOf(message.content).trim();
         if (!text || CLIENT_INTERRUPT_NOTICE.test(text)) return;
         lastPrompt = Math.max(lastPrompt, at);
-        const nth = (reads.get(promptDigest(text)) ?? 0) + 1;
-        reads.set(promptDigest(text), nth);
+        // Where the session's read of an input names it (`input_read`'s entry).
+        const served = [entry.served, entry.id].find((at) => typeof at === "string");
+        const held = [
+          ...(served ? [`id:${served}`] : []),
+          `after:${typeof entry.parentId === "string" ? entry.parentId : ""}`,
+        ];
         lines.push(
-          ...sentLines(id, at, text, steers, delivered, briefed ? undefined : receipt, false, nth),
+          ...sentLines(id, at, text, steers, delivered, briefed ? undefined : receipt, false, held),
         );
         briefed = true;
         return;
@@ -385,7 +389,8 @@ export function transcriptLines(
   for (const steer of steers) {
     if (delivered.has(steer.id) || steer.actor !== "captain") continue;
     const line = steerLine(steer, `steer#${steer.id}`, steer.at, false);
-    const waiting = steer.at >= lastPrompt || neverRead(steer);
+    // One its session read reads as sent even where no entry is known; only an older one goes by clock.
+    const waiting = neverRead(steer) || (unnoted(steer) && steer.at >= lastPrompt);
     if (waiting && !closed) lines.push({ ...line, queued: true });
     else if (waiting && (keptForLaterTurn(steer) || neverRead(steer)))
       lines.push({ ...line, queued: true, undelivered: true });
@@ -411,8 +416,13 @@ function sentLines(
   delivered: Set<number>,
   brief?: ServedBrief | null,
   carriedKnown = false,
-  nth = 1,
+  held: readonly string[] = [],
 ): CrewLine[] {
+  // The steers its session's read of this very entry noted as carried (`inputNote`).
+  const notes = new Set(held.map((at) => inputNote(text, at)));
+  const noted = carriedKnown
+    ? []
+    : steers.filter((steer) => readsOf(steer)?.some((note) => notes.has(note)));
   if (brief) {
     // The brief the receipt served, whole, ends where it ends in the prompt. The lane's messages
     // that rode with it follow it, and the context its turn added follows them, as the receipt kept
@@ -432,7 +442,10 @@ function sentLines(
         const shown = redactObserveText(opens ? text.slice(0, end) : text).trim();
         return shown ? [{ kind: "brief", id, at, text: bounded(shown) }] : [];
       }
-      const carried = steers.filter((steer) => rows.includes(steer.data?.inboxId));
+      // The rows the turn handed, those its session read here or recorded before reads were noted.
+      const carried = steers.filter(
+        (steer) => rows.includes(steer.data?.inboxId) && (unnoted(steer) || noted.includes(steer)),
+      );
       const context = Math.max(end, text.length - length);
       const lane = text.slice(end, context);
       const shown = redactObserveText(
@@ -454,10 +467,9 @@ function sentLines(
   // Where in the prompt a steer stands, each place read once, so two steers with the same words
   // (two lines of pictures or files alone) are two places, never one place twice.
   const taken = new Set<number>();
-  // The rows noted with the session's nth read of this text are what this, its nth input of it,
-  // carried (`TaskEventStore.notePromptRows`). A prompt with none is matched by words, only to
-  // steers recorded before rows were noted: one recorded since is placed by its notes alone.
-  const noted = carriedKnown ? [] : notedWith(`${promptDigest(text)}:${nth}`, steers);
+  // The rows noted with the session's read of this entry are what it carried. A prompt with none
+  // is matched by words, only to steers recorded before reads were noted: one recorded since is
+  // placed by its reads alone.
   const known = carriedKnown || noted.length > 0;
   const candidates = carriedKnown ? steers : known ? noted : steers.filter(unnoted);
   const fresh = known
@@ -510,23 +522,28 @@ function sentLines(
   });
 }
 
-/** The steers noted with one read input of their session, `note` (`TaskEventStore.notePromptRows`). */
-function notedWith(note: string, steers: readonly TaskEvent[]): TaskEvent[] {
-  return steers.filter((steer) => {
-    const prompts = steer.data?.prompts;
-    return Array.isArray(prompts) && prompts.includes(note);
-  });
+/**
+ * How a read of an input is noted on the steers it carried (`TaskEventStore.notePromptRows`): its
+ * words' digest and the session record's entry that holds it, `?` where its session named none.
+ */
+export function inputNote(text: string, entry: string | undefined): string {
+  return `${promptDigest(text)}@${entry ?? "?"}`;
+}
+
+/** The reads noted on a steer recorded since reads were noted; none on an older one. */
+function readsOf(steer: TaskEvent): string[] | undefined {
+  const prompts = steer.data?.prompts;
+  return Array.isArray(prompts) ? prompts.filter((note) => typeof note === "string") : undefined;
 }
 
 /** A steer recorded before the record noted the inputs that carried its row. */
 function unnoted(steer: TaskEvent): boolean {
-  return !Array.isArray(steer.data?.prompts);
+  return readsOf(steer) === undefined;
 }
 
 /** A steer recorded since rows were noted that no input its session read has carried yet. */
 function neverRead(steer: TaskEvent): boolean {
-  const prompts = steer.data?.prompts;
-  return Array.isArray(prompts) && prompts.length === 0;
+  return readsOf(steer)?.length === 0;
 }
 
 /** Where a steer's recorded text stands in a prompt from `from`, its files left out between. */

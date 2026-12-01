@@ -958,13 +958,11 @@ export class TaskService {
   }
 
   /**
-   * The steers of lane rows `rows` were carried by an input their session read, `text`
+   * The steers of lane rows `rows` were carried by an input their session read, noted as `note`
    * (`TaskEventStore.notePromptRows`): how many steered events took the note.
    */
-  notePromptRows(id: string, rows: readonly number[], text: string): number {
-    const run = this.writer.write(() =>
-      this.writer.events.notePromptRows(id, rows, promptDigest(text)),
-    );
+  notePromptRows(id: string, rows: readonly number[], note: string): number {
+    const run = this.writer.write(() => this.writer.events.notePromptRows(id, rows, note));
     return run();
   }
 

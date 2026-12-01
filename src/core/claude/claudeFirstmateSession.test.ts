@@ -666,9 +666,11 @@ describe("the Claude seat's turns", () => {
     session.subscribe((event) => {
       if (event.type === "input_read") reads.push(event);
     });
-    const read = (text: string) => ({
+    // Each read names the uuid the client acknowledged, which its transcript records it under.
+    const read = (text: string, input: SDKUserMessage | undefined) => ({
       type: "input_read",
       textSha256: createHash("sha256").update(text).digest("hex"),
+      entry: `id:${input?.uuid}`,
     });
     const prompt = session.prompt("hello");
     await s.input(1);
@@ -678,7 +680,7 @@ describe("the Claude seat's turns", () => {
     emit?.(say.toolUse("toolu_1"));
     await session.steer("and check the queue");
     await settle();
-    expect(reads).toEqual([read("hello")]);
+    expect(reads).toEqual([read("hello", inputs[0])]);
     expect(CLAUDE_STEER_PRIORITY).toBe("next");
     expect(inputs[1]).toMatchObject({
       type: "user",
@@ -693,7 +695,7 @@ describe("the Claude seat's turns", () => {
     emit?.(say.ack(inputs[1] as SDKUserMessage));
     emit?.(say.ack(inputs[1] as SDKUserMessage)); // duplicate replay is not a second read
     await settle();
-    expect(reads).toEqual([read("hello"), read("and check the queue")]);
+    expect(reads).toEqual([read("hello", inputs[0]), read("and check the queue", inputs[1])]);
     emit?.(say.result("Queue checked."));
     emit?.(say.idle);
     await prompt;

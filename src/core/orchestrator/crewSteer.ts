@@ -16,6 +16,7 @@ import type { EndedUseReceipt } from "../secrets/requests";
 import { LOCAL_MACHINE_ID, type ModelSession, type SessionEvent } from "../session/session";
 import { withoutOutsideWords } from "../storage/outsideDataScrub";
 import type { TaskRecord } from "../storage/taskRecords";
+import { inputNote } from "../tasks/crewTranscript";
 import { TaskService } from "../tasks/taskService";
 import type { CrewCore } from "./crewCore";
 import type {
@@ -944,31 +945,27 @@ export class CrewSteer {
   }
 
   /**
-   * The session read an input: the oldest handed one with its words, or, once a model request
-   * begins, every one handed before it (INF-2603). Only then does the record note its rows as
-   * carried, so an attempt the session refused, or a row still waiting, claims no input.
+   * The session read an input, by its words: the oldest handed one with those words. Only then
+   * does the record note its rows as carried, by the entry of the session's record that holds it,
+   * so an attempt the session refused, or a row still waiting, claims no input. A model request
+   * beginning confirms no input: it can start before one is taken, or for one later refused.
    */
   readInput(task: TaskRuntime, event: SessionEvent): void {
-    const handed = task.handedInputs?.filter((input) => !input.read) ?? [];
-    const read =
-      event.type === "request_started"
-        ? handed
-        : event.type === "input_read"
-          ? handed.filter((input) => input.sha === event.textSha256).slice(0, 1)
-          : [];
-    for (const input of read) {
-      const noted = this.core.options.tasks.notePromptRows(task.id, input.rows, input.text);
-      // A steer recorded only once its session took it holds no event yet: noted then (`noteRead`).
-      if (noted > 0) task.handedInputs = task.handedInputs?.filter((given) => given !== input);
-      else input.read = true;
-    }
+    if (event.type !== "input_read") return;
+    const input = task.handedInputs?.find((given) => !given.read && given.sha === event.textSha256);
+    if (!input) return;
+    const note = inputNote(input.text, event.entry);
+    // A steer recorded only once its session took it holds no event yet: noted then (`noteRead`).
+    if (this.core.options.tasks.notePromptRows(task.id, input.rows, note) > 0)
+      task.handedInputs = task.handedInputs?.filter((given) => given !== input);
+    else input.read = note;
   }
 
   /** The rows `rows` now have their steered events: a read input that carried them is noted. */
   private noteRead(task: TaskRuntime, rows: readonly number[]): void {
     for (const input of task.handedInputs ?? []) {
       if (!input.read || !input.rows.some((row) => rows.includes(row))) continue;
-      this.core.options.tasks.notePromptRows(task.id, input.rows, input.text);
+      this.core.options.tasks.notePromptRows(task.id, input.rows, input.read);
       task.handedInputs = task.handedInputs?.filter((given) => given !== input);
     }
   }

@@ -964,12 +964,18 @@ export class ClaudeRollingSession extends ClaudeQueryCore<SessionEvent> implemen
       this.acksSeen = true;
       const joined = this.joinedInput?.input;
       const pushed =
-        joined?.uuid === record.uuid
-          ? joined
-          : this.turn.kind === "starting"
-            ? undefined
-            : this.turn.pushed.find((entry) => entry.uuid === record.uuid);
-      if (pushed) this.acknowledge(pushed);
+        this.turn.kind === "starting"
+          ? undefined
+          : this.turn.pushed.find((entry) => entry.uuid === record.uuid);
+      if (pushed && !pushed.acked) {
+        pushed.acked = true;
+        // The transcript records a prompt under this uuid, a folded steer naming it as its source.
+        this.emit({
+          type: "input_read",
+          textSha256: sha256(pushed.text),
+          entry: `id:${pushed.uuid}`,
+        });
+      }
     }
     if (record.type === "stream_event" && record.event?.type === "message_start") {
       // One model request begins: the per-inference clock starts over.

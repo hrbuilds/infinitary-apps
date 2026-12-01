@@ -293,6 +293,8 @@ type Running = {
   /** The turn's own words, for the record and its read acknowledgement. */
   text: string;
   read: boolean;
+  /** The record's entry for its words, once written. */
+  entry?: string;
   /** Asked to stop; with words, the turn reports them as its failure. */
   cancel?: { cut?: string };
   ended: Set<string>;
@@ -1170,8 +1172,11 @@ export class AntigravitySession implements ModelSession {
     const blocks: Record<string, unknown>[] = [];
     const lead = this.instructionsHeld ? undefined : this.instructionsText();
     if (lead) blocks.push({ type: "text", text: lead });
-    blocks.push(...promptBlocks(text, images));
-    this.record?.user(text, images);
+    blocks.push({ type: "text", text });
+    for (const image of images ?? []) {
+      blocks.push({ type: "image", data: image.data, mimeType: image.mimeType });
+    }
+    turn.entry = this.record?.user(text, images);
     this.emit({ type: "request_started" });
     this.sayModel();
     turn.live = live;
@@ -1358,7 +1363,8 @@ export class AntigravitySession implements ModelSession {
   private emitRead(text: string): void {
     this.emit({
       type: "input_read",
-      textSha256: createHash("sha256").update(text).digest("hex"),
+      textSha256: createHash("sha256").update(turn.text).digest("hex"),
+      ...(turn.entry ? { entry: `id:${turn.entry}` } : {}),
     });
   }
 

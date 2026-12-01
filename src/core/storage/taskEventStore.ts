@@ -422,33 +422,23 @@ export class TaskEventStore {
   }
 
   /**
-   * The steers of lane rows `rows` were carried by an input their session read, whose
-   * `promptDigest` is `prompt`: noted as that digest and the count of such reads so far, so the
-   * Crewmate transcript reads the session's nth input of that text as sent with exactly the rows
-   * of the nth read, never by its words. Answers how many steered events took the note; none
-   * means no event holds those rows yet, and the read counts nothing.
+   * The steers of lane rows `rows` were carried by an input their session read, noted as `note`
+   * (`inputNote`): the entry of its session's record that holds it, so the Crewmate transcript
+   * reads that entry as sent with exactly those rows, never by its words. Answers how many
+   * steered events took the note; none means no event holds those rows yet.
    */
-  notePromptRows(taskId: string, rows: readonly number[], prompt: string): number {
+  notePromptRows(taskId: string, rows: readonly number[], note: string): number {
     if (rows.length === 0) return 0;
-    const before = this.db
-      .prepare(
-        // i18n-exempt: SQL, never shown to a person
-        `SELECT count(DISTINCT note.value) AS reads FROM task_events,
-           json_each(coalesce(json_extract(data_json, '$.prompts'), '[]')) AS note
-         WHERE task_id = ? AND kind = 'steered' AND json_valid(data_json)
-           AND substr(note.value, 1, length(?) + 1) = ? || ':'`,
-      )
-      .get(taskId, prompt, prompt) as { reads: number };
-    const note = `${prompt}:${before.reads + 1}`;
     return this.db
       .prepare(
         // i18n-exempt: SQL, never shown to a person
         `UPDATE task_events SET data_json = json_set(data_json, '$.prompts',
            json(json_insert(coalesce(json_extract(data_json, '$.prompts'), '[]'), '$[#]', ?)))
          WHERE task_id = ? AND kind = 'steered' AND json_valid(data_json)
-           AND json_extract(data_json, '$.inboxId') IN (SELECT value FROM json_each(?))`,
+           AND json_extract(data_json, '$.inboxId') IN (SELECT value FROM json_each(?))
+           AND NOT EXISTS (SELECT 1 FROM json_each(coalesce(json_extract(data_json, '$.prompts'), '[]')) WHERE value = ?)`,
       )
-      .run(note, taskId, JSON.stringify(rows)).changes;
+      .run(note, taskId, JSON.stringify(rows), note).changes;
   }
 
   /** A response request a message asked of the task its `ask` event names. */

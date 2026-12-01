@@ -32,7 +32,7 @@ import { initOverflowDir } from "../overflow";
 import { crewmateHandoverDir } from "../paths";
 import { sendSourceFile } from "../placed/sourceFiles";
 import type { WorkDevices } from "../placed/workDevices";
-import { promptDigest } from "../tasks/crewTranscript";
+import { inputNote } from "../tasks/crewTranscript";
 import { HANDOVER_IN_DIR_NAME, handoverFileName, keepHandoverFiles } from "../tasks/handoverFiles";
 import { seedTask } from "../tasks/seedTask";
 import { TaskService } from "../tasks/taskService";
@@ -181,12 +181,16 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     expect(steers(h, h.taskId)).toEqual([]);
 
     // The session reads it before its delivery answers: the row is noted once its steer is recorded.
-    h.crewmate.emit({ type: "input_read", textSha256: sha256("count the long presses too") });
+    h.crewmate.emit({
+      type: "input_read",
+      textSha256: sha256("count the long presses too"),
+      entry: "id:u7",
+    });
     delivered();
     await tick();
     expect(steers(h, h.taskId)).toEqual(["mid-turn"]);
     // The transcript reads the steer as sent where the session holds it, by its row.
-    expect(prompts(h, h.taskId)).toEqual([[`${promptDigest("count the long presses too")}:1`]]);
+    expect(prompts(h, h.taskId)).toEqual([[inputNote("count the long presses too", "id:u7")]]);
   });
 
   it("answers a first mate steer with files before they cross, and wakes it when they cannot", async () => {
@@ -594,23 +598,18 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     // Both rows are noted as carried by the one steer that delivered them, once the session read
     // it; the refused attempt before it claims nothing.
     expect(prompts(h, h.taskId)).toEqual([[], []]);
-    h.crewmate.emit({ type: "input_read", textSha256: sha256(told) });
-    expect(prompts(h, h.taskId)).toEqual([
-      [`${promptDigest(told)}:1`],
-      [`${promptDigest(told)}:1`],
-    ]);
+    h.crewmate.emit({ type: "input_read", textSha256: sha256(told), entry: "id:u9" });
+    expect(prompts(h, h.taskId)).toEqual([[inputNote(told, "id:u9")], [inputNote(told, "id:u9")]]);
   });
 
   // Two Crewmate-tab lines of the same words: the first the turn refused, the second it took.
-  // Each is noted by the session's own read of it, in the order it read them, so the later read of
-  // the first, once retried, never stands for the second's.
+  // Each is noted by the session entry its read named, so the later read of the first, once
+  // retried, never stands for the second's.
   it("notes each same-text line by the session's read that carried it, and none for a refused attempt", async () => {
     const h = await running();
     h.crewmate.steer.mockRejectedValueOnce(new Error("The turn did not take the steer."));
     await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "Like this");
     await vi.waitFor(() => expect(steers(h, h.taskId)).toEqual(["recorded-retrying"]));
-    // A model request begins: only an input the session holds is read, never the refused one.
-    h.crewmate.emit({ type: "request_started" });
     expect(prompts(h, h.taskId)).toEqual([[]]);
 
     await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "Like this");
@@ -618,16 +617,16 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     expect(steers(h, h.taskId)).toEqual(["recorded-retrying", "mid-turn"]);
     const told = String(h.crewmate.steer.mock.calls[1]?.[0]);
     expect(h.crewmate.steer.mock.calls[0]?.[0]).toBe(told);
-    h.crewmate.emit({ type: "input_read", textSha256: sha256(told) });
-    expect(prompts(h, h.taskId)).toEqual([[], [`${promptDigest(told)}:1`]]);
+    h.crewmate.emit({ type: "input_read", textSha256: sha256(told), entry: "id:u21" });
+    expect(prompts(h, h.taskId)).toEqual([[], [inputNote(told, "id:u21")]]);
 
     await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now() + 3_600_000);
     expect(h.crewmate.steer).toHaveBeenCalledTimes(3);
     expect(String(h.crewmate.steer.mock.calls[2]?.[0])).toBe(told);
-    h.crewmate.emit({ type: "input_read", textSha256: sha256(told) });
+    h.crewmate.emit({ type: "input_read", textSha256: sha256(told), entry: "id:u31" });
     expect(prompts(h, h.taskId)).toEqual([
-      [`${promptDigest(told)}:2`],
-      [`${promptDigest(told)}:1`],
+      [inputNote(told, "id:u31")],
+      [inputNote(told, "id:u21")],
     ]);
   });
 

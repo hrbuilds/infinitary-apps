@@ -189,6 +189,7 @@ describe("the Claude seat on the real client", () => {
       {
         type: "input_read",
         textSha256: createHash("sha256").update("how is the crew?").digest("hex"),
+        entry: expect.stringMatching(/^id:./),
       },
       { type: "request_started" },
       // The tool call's input streaming in, without its words (`claudeEvents.ts`).

@@ -927,7 +927,11 @@ class PiRollingSession implements ModelSession {
     }
     this.served.push(item);
     for (const listener of this.readListeners) {
-      listener({ type: "input_read", textSha256: item.textSha256 });
+      listener({
+        type: "input_read",
+        textSha256: item.textSha256,
+        entry: `after:${item.parentEntryId ?? ""}`,
+      });
     }
   }
 }

@@ -79,13 +79,14 @@ export class AntigravityRecord {
   }
 
   /** A prompt as the model received it. */
-  user(text: string, images?: readonly SessionImage[]): void {
+  /** Writes the turn's words, answering the entry's id. */
+  user(text: string, images?: readonly SessionImage[]): string {
     this.flush();
     const content: Entry[] = [{ type: "text", text }];
     for (const image of images ?? []) {
       content.push({ type: "image", data: image.data, mimeType: image.mimeType });
     }
-    this.message({ role: "user", content });
+    return this.message({ role: "user", content });
   }
 
   text(delta: string): void {
@@ -156,14 +157,18 @@ export class AntigravityRecord {
     this.message({ role: "assistant", content: open.parts, ...extra }, open.at);
   }
 
-  private message(body: Entry, at?: string): void {
-    this.entry({ type: "message", message: { ...body, timestamp: Date.parse(at ?? this.iso()) } });
+  private message(body: Entry, at?: string): string {
+    return this.entry({
+      type: "message",
+      message: { ...body, timestamp: Date.parse(at ?? this.iso()) },
+    });
   }
 
-  private entry(fields: Entry): void {
+  private entry(fields: Entry): string {
     const id = randomBytes(4).toString("hex");
     this.append({ ...fields, id, parentId: this.leaf, timestamp: this.iso() });
     this.leaf = id;
+    return id;
   }
 
   private append(entry: Entry): void {
