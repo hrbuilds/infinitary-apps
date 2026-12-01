@@ -1304,11 +1304,14 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     await vi.waitFor(() => expect(String(h.crewmate.promptCalls.at(-1))).toContain("Line C."));
     expect(String(h.crewmate.promptCalls.at(-1))).not.toContain("Line A.");
     h.crewmate.steer.mockRejectedValueOnce(new Error("The turn did not take the steer."));
-    await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "Line B.");
+    await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "Line B.", {
+      images: [{ mimeType: "image/png" as const, data: PIXEL, name: "line-b.png" }],
+    });
     await vi.waitFor(() => expect(steers(h, h.taskId).at(-1)).toBe("recorded-retrying"));
 
     await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now() + 20 * 3_600_000);
     const retried = String(h.crewmate.steer.mock.lastCall?.[0]);
+    expect(h.crewmate.steer.mock.lastCall?.[1]).toHaveLength(1);
     expect(retried).toContain("Line A.");
     expect(retried).toContain("Line B.");
     h.crewmate.emit({
@@ -1328,6 +1331,9 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     h.crewmate.finishPrompt();
     await vi.waitFor(() => expect(h.crewmate.promptCalls).toHaveLength(handed + 1));
     expect(String(h.crewmate.promptCalls.at(-1))).toContain("Line B.");
+    expect(h.crewmate.promptImageCalls.at(-1)).toEqual([
+      expect.objectContaining({ mimeType: "image/png", data: PIXEL }),
+    ]);
   });
 
   // An approval saved without the marks before it, as one from an older version is, numbers from 1
