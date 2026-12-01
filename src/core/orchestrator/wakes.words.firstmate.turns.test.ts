@@ -163,7 +163,7 @@ const CASES: WordsCases<FirstmateTurnWakeKind> = {
         },
       },
       words:
-        '[fm-op] guidance for task 479823ee "Restructure the wakes file" could not be delivered after 5 attempts and was set aside: Rebase onto main and push.. It carried the captain\'s words under their kept merge approval, so that merge waits: your next steer_crewmate message to this task is taken as carrying them again, so send them first, once the task can take it. You can interrupt the task or spawn a follow-up.',
+        "[fm-op] guidance for task 479823ee \"Restructure the wakes file\" could not be delivered after 5 attempts and was set aside: Rebase onto main and push.. It carried the captain's words under their kept merge approval, so that merge waits until the task's crewmate reads them: your next steer_crewmate message to this task puts them back on its lane ahead of your message, so send it once the task can take messages again, and never send those words yourself. You can interrupt the task or spawn a follow-up.",
     },
   ],
   quiet: [

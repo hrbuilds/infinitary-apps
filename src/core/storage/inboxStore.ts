@@ -992,6 +992,30 @@ export class InboxStore {
   }
 
   /**
+   * A row the lane set aside goes back on it, carrying `body` from now on,
+   * with a fresh ladder in its own place, ahead of anything queued after it.
+   * False when the row is gone, in flight or was never set aside.
+   */
+  putBack(id: number, body: WakeBody): boolean {
+    const row = this.db
+      .prepare(
+        "SELECT origin FROM inbox WHERE id = ? AND delivered_at IS NULL AND escalated_at IS NOT NULL",
+      )
+      .get(id) as { origin: string | null } | undefined;
+    if (!row) return false;
+    this.changed();
+    this.db
+      .prepare(
+        `UPDATE inbox SET payload = ?, content_hash = ?, attempts = 0, last_attempt_at = NULL,
+           escalated_at = NULL, failures = 0, failing_since = NULL, next_attempt_at = NULL, cuts = 0,
+           refusal = NULL, refusals = 0, stuck_at = NULL
+         WHERE id = ?`,
+      )
+      .run(encodeWake(body), wakeIdentity(body, originOf(row.origin)), id);
+    return true;
+  }
+
+  /**
    * Every message no turn was handed yet written again through `scrub`,
    * which answers its payload with the words from outside it found due
    * replaced (INF-952; docs/task-retention.md, "Words from outside"): a

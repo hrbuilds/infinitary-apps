@@ -149,6 +149,8 @@ type CarrierFacts =
       kind: "kept-merge-guidance";
       guidance: string | WakeFacts;
       mark: number;
+      /** The approval scope the mark was numbered under (`MergeAuthorization.guidance.scope`). */
+      scope?: string;
     };
 
 /**
@@ -495,12 +497,13 @@ export function withHandedNamed(
  * the mark rides the message itself, so its crewmate can declare only
  * guidance it read. Pictures wrap outside it (`withAttachmentsKept`).
  */
-export function withGuidanceMark(body: WakeBody, mark: number): TypedWake {
+export function withGuidanceMark(body: WakeBody, mark: number, scope?: string): TypedWake {
+  const scoped = scope !== undefined ? { scope } : {};
   if (typeof body === "string") {
-    return { facts: { kind: "kept-merge-guidance", guidance: body, mark } };
+    return { facts: { kind: "kept-merge-guidance", guidance: body, mark, ...scoped } };
   }
   return {
-    facts: { kind: "kept-merge-guidance", guidance: body.facts, mark },
+    facts: { kind: "kept-merge-guidance", guidance: body.facts, mark, ...scoped },
     ...(body.ways ? { ways: body.ways } : {}),
     ...(body.once !== undefined ? { once: body.once } : {}),
   };
@@ -511,7 +514,15 @@ export function withGuidanceMark(body: WakeBody, mark: number): TypedWake {
  * its pictures, and a tracked answer's request or cancellation - if any.
  */
 export function guidanceMarkOf(facts: WakeFacts | undefined): number | undefined {
-  if (facts?.kind === "kept-merge-guidance") return facts.mark;
+  return guidanceOf(facts)?.mark;
+}
+
+/** The guidance mark a lane row's message carries, with the approval scope it was numbered under. */
+export function guidanceOf(
+  facts: WakeFacts | undefined,
+): { mark: number; scope?: string } | undefined {
+  if (facts?.kind === "kept-merge-guidance")
+    return { mark: facts.mark, ...(facts.scope !== undefined ? { scope: facts.scope } : {}) };
   if (
     (facts?.kind === "attachments-kept" ||
       facts?.kind === "attachments-dropped" ||
@@ -519,8 +530,23 @@ export function guidanceMarkOf(facts: WakeFacts | undefined): number | undefined
       facts?.kind === "responses-cancelled") &&
     typeof facts.guidance !== "string"
   )
-    return guidanceMarkOf(facts.guidance);
+    return guidanceOf(facts.guidance);
   return undefined;
+}
+
+/** A lane row's message with its guidance mark, beneath the same wrappers, numbered anew. */
+export function remarkGuidance(facts: WakeFacts, mark: number, scope?: string): WakeFacts {
+  if (facts.kind === "kept-merge-guidance")
+    return { ...facts, mark, ...(scope !== undefined ? { scope } : {}) };
+  if (
+    (facts.kind === "attachments-kept" ||
+      facts.kind === "attachments-dropped" ||
+      facts.kind === "response-request" ||
+      facts.kind === "responses-cancelled") &&
+    typeof facts.guidance !== "string"
+  )
+    return { ...facts, guidance: remarkGuidance(facts.guidance, mark, scope) } as WakeFacts;
+  return facts;
 }
 
 /**

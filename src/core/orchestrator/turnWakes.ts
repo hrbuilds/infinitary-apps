@@ -62,7 +62,7 @@ export type TurnFacts =
       attempts: number;
       /** The guidance, already capped for a wake. */
       excerpt: string;
-      /** The captain's guidance mark among it that now holds the kept merge until it is sent again. */
+      /** The newest captain's guidance mark among it, which holds the kept merge until it goes back on the lane. */
       stranded?: number;
     }
   | {
@@ -296,7 +296,7 @@ export const TURN_WORDS: KindWords<TurnFacts> = {
   "task-failed": (facts) =>
     `[fm-op] task ${facts.task.id} "${facts.task.title}" failed: ${facts.error}`,
   "guidance-set-aside": (facts) =>
-    `[fm-op] guidance for task ${facts.task.id} "${facts.task.title}" could not be delivered after ${facts.attempts} attempts and was set aside: ${facts.excerpt}.${facts.stranded !== undefined ? ` It carried the captain's words under their kept merge approval, so that merge waits: your next steer_crewmate message to this task is taken as carrying them again, so send them first, once the task can take it.` : ""} You can interrupt the task or spawn a follow-up.`,
+    `[fm-op] guidance for task ${facts.task.id} "${facts.task.title}" could not be delivered after ${facts.attempts} attempts and was set aside: ${facts.excerpt}.${facts.stranded !== undefined ? ` It carried the captain's words under their kept merge approval, so that merge waits until the task's crewmate reads them: your next steer_crewmate message to this task puts them back on its lane ahead of your message, so send it once the task can take messages again, and never send those words yourself.` : ""} You can interrupt the task or spawn a follow-up.`,
   "possible-repetition": (facts) =>
     `${POSSIBLE_REPETITION_OPENING}${facts.task.id} "${facts.task.title}": ${facts.notice.toolName} returned the same result ${facts.notice.count} times for the same arguments, and ${REPETITION_OUTCOME_WORDS[facts.notice.outcome]}. First/latest call references: ${JSON.stringify({ first: facts.notice.first, latest: facts.notice.latest })}. Elapsed: ${Math.max(0, facts.notice.latest.at - facts.notice.first.at)} ms. Latest available usage reading (not a total): ${JSON.stringify(facts.usage)}. Missing fields and cost are unknown, not zero. Inspect the task. Repeated tests, rereads and polling may be useful. Judge against the original task before steering or interrupting within its scope. This observation is not a loop verdict or an automatic stop.`,
   quiet: (facts) =>

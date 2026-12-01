@@ -41,6 +41,7 @@ import { toldInCrewmateTabLine } from "./threadWords";
 import {
   CAPTAIN_FILES_MISSING,
   mapGuidance,
+  remarkGuidance,
   renderWake,
   replyWordsSpan,
   type WakeBody,
@@ -685,23 +686,30 @@ export class CrewSteer {
         );
         this.core.restarts.forget(taskId);
       }
-      // The first mate's next message once the lane set aside the captain's marked guidance is
-      // read as carrying those words again, so it takes a mark of its own (`strandGuidance`).
-      const recovering =
-        given.actor === "firstmate" && this.core.settling.approvals.awaitsRecovery(taskId);
-      const mark =
-        guidance || recovering
-          ? this.core.settling.approvals.holdForGuidance(taskId, recovering)
-          : undefined;
-      if (mark !== undefined) {
-        const marked = withGuidanceMark(body, mark);
-        message = renderWake(marked);
-        durable = withPictures(marked);
-      }
+      // The mark, the rows put back and the row recorded commit together, so a stop between them
+      // leaves no mark without its row and no row without its hold.
       const id = this.core.options.inbox.transaction(() => {
-        // The messages' pictures join the task in the transaction that writes
-        // the steer's row, so a write that fails leaves them off it.
-        if (given.named) this.core.options.tasks.capture.acceptAsks(taskId, given.named.asks);
+        // The first mate's message to a task whose lane set aside the captain's marked guidance
+        // puts those rows back ahead of it (`KeptApproval.resendStranded`).
+        if (given.actor === "firstmate")
+          this.core.settling.approvals.resendStranded(taskId, (row, mark, scope) => {
+            const kept = this.core.options.inbox.get(row);
+            if (!kept?.facts) return false;
+            const back = this.core.options.inbox.putBack(row, {
+              facts: remarkGuidance(kept.facts, mark, scope),
+              ...(kept.ways ? { ways: kept.ways } : {}),
+            });
+            if (back) this.captainRows.add(row);
+            return back;
+          });
+        const mark = guidance ? this.core.settling.approvals.holdForGuidance(taskId) : undefined;
+        if (mark !== undefined) {
+          const scope =
+            this.core.options.tasks.get(taskId)?.delivery?.mergeAuthorization?.guidance?.scope;
+          const marked = withGuidanceMark(body, mark, scope);
+          message = renderWake(marked);
+          durable = withPictures(marked);
+        }
         for (const id of response?.cancel ?? []) this.core.options.inbox.cancelResponse(id);
         if (response?.cancel?.length) {
           durable = {

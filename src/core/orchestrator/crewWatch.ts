@@ -30,7 +30,7 @@ import { ModelWaitError, NotAcceptedError } from "./taskMoves";
 import type { Ticker } from "./ticker";
 import type { OpenCallFact } from "./turnWakes";
 import {
-  guidanceMarkOf,
+  guidanceOf,
   laneText,
   laneTurnText,
   renderWake,
@@ -616,33 +616,40 @@ export class CrewWatch {
    * a card; the host raises none, cards/tasks/agents P0 WI-3).
    */
   private escalateTaskGuidance(taskId: string, rows: InboxRow[]): void {
-    for (const row of rows) this.core.options.inbox.markEscalated(row.id);
-    // The captain's guidance under a kept merge approval that cannot reach its crewmate holds that
-    // approval until the first mate carries it again: no later mark the crewmate declares can
-    // stand for words it never read, and the captain's click still stands.
-    const marks = rows.flatMap((row) => guidanceMarkOf(row.facts) ?? []);
-    const stranded = this.core.settling.approvals.strandGuidance(taskId, marks);
     const title =
       this.core.tasks.get(taskId)?.title ?? this.core.options.tasks.get(taskId)?.title ?? taskId;
     const excerpt = capWithOverflow(laneText(rows.map(withoutFiles)), "escalate-guidance");
+    // Setting the rows aside, the hold they leave and the first mate's wake commit together, so a
+    // stop between them leaves no row set aside without its hold or its wake.
+    this.core.options.inbox.transaction(() => {
+      for (const row of rows) this.core.options.inbox.markEscalated(row.id);
+      // The captain's guidance under a kept merge approval that cannot reach its crewmate holds
+      // that approval until the first mate puts it back on the lane: no later mark the crewmate
+      // declares can stand for words it never read, and the captain's click still stands.
+      const marked = rows.flatMap((row) => {
+        const mark = guidanceOf(row.facts);
+        return mark ? [{ row: row.id, ...mark }] : [];
+      });
+      const stranded = this.core.settling.approvals.strandGuidance(taskId, marked);
+      this.core.hooks().notifyOp(
+        {
+          facts: {
+            kind: "guidance-set-aside",
+            task: { id: taskId, title },
+            attempts: INBOX_ATTEMPT_MAX,
+            excerpt,
+            ...(stranded !== undefined ? { stranded } : {}),
+          },
+        },
+        "agent",
+        taskId,
+      );
+    });
     this.core.options.broadcastEvent({
       type: "firstmate_note",
       text: `Guidance for "${title}" could not be delivered after ${INBOX_ATTEMPT_MAX} attempts.`,
       taskId,
     });
-    this.core.hooks().notifyOp(
-      {
-        facts: {
-          kind: "guidance-set-aside",
-          task: { id: taskId, title },
-          attempts: INBOX_ATTEMPT_MAX,
-          excerpt,
-          ...(stranded !== undefined ? { stranded } : {}),
-        },
-      },
-      "agent",
-      taskId,
-    );
   }
 
   /**

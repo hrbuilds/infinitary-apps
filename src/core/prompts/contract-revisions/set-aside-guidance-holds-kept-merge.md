@@ -1,17 +1,18 @@
-# Set-aside guidance holds a kept merge until the first mate sends it again
+# Set-aside guidance holds a kept merge until the first mate puts it back on the lane
 
 INF-8041 builds part 2 of the captain's approved plan for pictures and files in the Crewmate tab.
 Its review asked what a kept merge approval does when the captain's marked guidance cannot reach its crewmate after every attempt, and the captain chose to hold the approvals while the first mate recovers the message, rather than ending them.
 
 What the first mate is now told:
 
-- The `guidance-set-aside` wake, when the set-aside guidance carried the captain's words under their kept merge approval, adds one sentence: that merge waits, and the first mate's next `steer_crewmate` message to the task is taken as carrying those words again, so it sends them first, once the task can take it.
+- The `guidance-set-aside` wake, when the set-aside guidance carried the captain's words under their kept merge approval, adds one sentence: that merge waits until the task's crewmate reads them, and the first mate's next `steer_crewmate` message to the task puts them back on its lane ahead of that message, so it sends one once the task can take messages, and never sends those words itself.
 
 Before, the host ended the approval in front and every queued approval, so the captain had to approve again.
-Now the approval stands and its merge waits on the newest unread mark until the crewmate declares the mark of the first mate's next message to the task; a declaration of any other later mark leaves the hold in place.
+Now the approval stands and each set-aside row holds its merge, whatever later mark is declared, until the first mate's next message to the task puts that row back on the lane under a new mark, which holds the merge until the crewmate reads and declares it.
+The first mate's own words never count as the captain's: only the original rows carry them.
 
 Each rule this revision adds names its one home:
 
-- Sending the set-aside words first, and that the next message counts as carrying them: the `guidance-set-aside` wake.
+- That the next message puts the set-aside words back, and that the first mate never sends them itself: the `guidance-set-aside` wake.
 
 No served sentence is removed or altered, and the fixed context does not grow: the sentence rides only that wake.
