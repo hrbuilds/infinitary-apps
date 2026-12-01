@@ -672,18 +672,7 @@ export class TaskTurns {
         ...(input.actor === "captain" && input.pictures?.length
           ? { pictures: input.pictures }
           : {}),
-        ...(input.actor === "captain" && input.files?.length
-          ? {
-              files: input.files,
-              // Scrubbed and redacted as the steer's text is, so it keeps nothing that text drops.
-              typed: redactObserveText(
-                withoutOutsideWords(
-                  input.words ? input.text.slice(input.words.from, input.words.to).trim() : "",
-                  at,
-                ),
-              ),
-            }
-          : {}),
+        ...(typeof input.inboxId === "number" ? { prompts: [] } : {}),
       };
       return this.writer.addEvent({
         taskId: id,

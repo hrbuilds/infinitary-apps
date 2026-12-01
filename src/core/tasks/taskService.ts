@@ -949,7 +949,6 @@ export class TaskService {
    */
   notePromptContext(id: string, rows: readonly number[], prompt: string, length: number): void {
     const run = this.writer.write(() => {
-      this.writer.events.notePromptRows(id, rows, promptDigest(prompt));
       const receipt = this.writer.events.latestOfKind(id, "briefed");
       const row = receipt?.data?.row;
       if (receipt && typeof row === "number" && rows.includes(row))
@@ -958,12 +957,15 @@ export class TaskService {
     run();
   }
 
-  /** The steers of lane rows `rows` were carried by the steer `text` (`TaskEventStore.notePromptRows`). */
-  notePromptRows(id: string, rows: readonly number[], text: string): void {
+  /**
+   * The steers of lane rows `rows` were carried by an input their session read, `text`
+   * (`TaskEventStore.notePromptRows`): how many steered events took the note.
+   */
+  notePromptRows(id: string, rows: readonly number[], text: string): number {
     const run = this.writer.write(() =>
       this.writer.events.notePromptRows(id, rows, promptDigest(text)),
     );
-    run();
+    return run();
   }
 
   /** The brief a `briefed` receipt served, each referenced report read back off the record. */

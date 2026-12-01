@@ -275,6 +275,12 @@ export type TaskRuntime = {
    */
   unreadSteers: UnreadSteer[];
   /**
+   * The inputs handed to its session - a turn's prompt and each steer into it - whose lane rows
+   * wait for the session to read them before the record notes them as carried
+   * (`CrewSteer.readInput`), oldest first.
+   */
+  handedInputs?: HandedInput[];
+  /**
    * Guidance kept on the lane for the turn after this one, by its lane row
    * and when it was sent, oldest first: what a review's running turn, or a
    * session that takes guidance only between turns, cannot read until it
@@ -337,6 +343,12 @@ export type TaskRuntime = {
 
 /** A steer handed into a running turn, by its words' digest and when it was handed over. */
 export type UnreadSteer = { sha: string; since: number; woken?: true };
+
+/**
+ * An input handed to a session, by its words' digest, the text the record notes it as and the lane
+ * rows it carried; `read` once the session read it before any steered event held those rows.
+ */
+export type HandedInput = { sha: string; text: string; rows: readonly number[]; read?: true };
 
 export type QueuedSteer = { inboxId: number; since: number; woken?: true };
 

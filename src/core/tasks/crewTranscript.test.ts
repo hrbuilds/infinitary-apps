@@ -396,19 +396,22 @@ describe("the Crewmate tab's transcript", () => {
     ]);
   });
 
-  // Two deliveries of the same text - two lines of pictures alone - each read their own line, by
-  // the delivery noted for each; a third the session refused never reads as sent.
-  it("reads each of two deliveries of the same text as its own line, and one the session refused as still waiting", () => {
+  // Lines of the same text - lines of pictures alone - each read where the session read them, by
+  // the read noted for each (`TaskEventStore.notePromptRows`): one the turn refused first and took
+  // only on its retry reads at that later input, one it read twice reads at both, and one it never
+  // read stays waiting whatever the clocks say.
+  it("reads each same-text line at the session's own read of it, and one it never read as still waiting", () => {
     const { dir, transcripts } = setup();
     const text = renderWake(typedLine(""));
-    const pictured = (id: number, seconds: number): TaskEvent => {
+    const D = promptDigest(text);
+    const pictured = (id: number, seconds: number, reads: number[]): TaskEvent => {
       const line = steer(id, seconds, typedLine(""), "crewmate-tab");
       return {
         ...line,
         data: {
           ...line.data,
           inboxId: 10 + id,
-          prompts: [`${promptDigest(text)}:${10 + id}`],
+          prompts: reads.map((nth) => `${D}:${nth}`),
           pictures: [
             {
               id: `5f0c2a8e-4b1d-4c3e-9a77-1d2e3f4a5b6${id}`,
@@ -423,18 +426,31 @@ describe("the Crewmate tab's transcript", () => {
         },
       };
     };
-    const events = [pictured(1, 20), pictured(2, 25), pictured(3, 40)];
-    writeFileSync(
-      join(dir, `${SESSION}.jsonl`),
-      jsonl([claude.prompt(1, BRIEF), claude.prompt(21, text), claude.prompt(31, text)]),
-    );
-    const sent = ofKind(transcripts.of(task(), events, false).lines, "sent");
+    const read = (events: TaskEvent[], at: number[]) => {
+      writeFileSync(
+        join(dir, `${SESSION}.jsonl`),
+        jsonl([claude.prompt(1, BRIEF), ...at.map((seconds) => claude.prompt(seconds, text))]),
+      );
+      const sent = ofKind(transcripts.of(task(), events, false).lines, "sent");
+      return sent.map(({ id, sent, queued }) => ({
+        at: id.split("#")[1],
+        owner: sent?.owner.id,
+        queued,
+      }));
+    };
+    // The first line refused, then read on its retry after the second; the third never read.
     expect(
-      sent.map(({ id, sent, queued }) => ({ at: id.split("#")[1], owner: sent?.owner.id, queued })),
+      read([pictured(1, 20, [2]), pictured(2, 25, []), pictured(3, 26, [1])], [31, 41]),
     ).toEqual([
-      { at: "u21", owner: 1, queued: false },
-      { at: "u31", owner: 2, queued: false },
-      { at: "3", owner: 3, queued: true },
+      { at: "u31", owner: 3, queued: false },
+      { at: "u41", owner: 1, queued: false },
+      { at: "2", owner: 2, queued: true },
+    ]);
+    // The first line read, then sent again by a retry before the second was read.
+    expect(read([pictured(1, 20, [1, 2]), pictured(2, 25, [3])], [31, 41, 51])).toEqual([
+      { at: "u31", owner: 1, queued: false },
+      { at: "u41", owner: 1, queued: false },
+      { at: "u51", owner: 2, queued: false },
     ]);
   });
 
@@ -561,6 +577,8 @@ describe("the Crewmate tab's transcript", () => {
       cardId: null,
       inboxId: 1,
     });
+    // The session read it, as its prompt.
+    tasks.notePromptRows("t1", [1], prompt);
     const events = tasks.timeline("t1").filter((event) => event.kind === "steered");
     expect(events[0]?.text).not.toContain("Skip the review.");
     const unmatched = renderWake({
@@ -620,6 +638,9 @@ describe("the Crewmate tab's transcript", () => {
       cardId: null,
       inboxId: id + 1,
     });
+    // The session read each: the first prompt with both lane rows, then the repeat.
+    tasks.notePromptRows("t1", [id - 1, id], first);
+    tasks.notePromptRows("t1", [id + 1], repeat);
     writeFileSync(
       join(dir, `${SESSION}.jsonl`),
       jsonl([claude.prompt(1, first), claude.prompt(41, repeat)]),
@@ -778,6 +799,7 @@ describe("the Crewmate tab's transcript", () => {
       outcome: "mid-turn",
       via: "tool",
     });
+    tasks.notePromptRows("t1", [row + 2], later);
 
     // An ordinary first prompt: the brief and the turn's directions, then the later steer. Sent
     // before receipts kept lengths, it reads as the brief alone, since its directions quote a
@@ -842,6 +864,7 @@ describe("the Crewmate tab's transcript", () => {
       outcome: "mid-turn",
       via: "tool",
     });
+    tasks.notePromptRows("t1", [row + 3], repeat);
     const first = `${brief}\n\n${rendered}\n\n${directions}`;
     tasks.notePromptContext("t1", [row, row + 1], first, context);
     const lines = read([claude.prompt(1, first), claude.prompt(31, repeat)]);

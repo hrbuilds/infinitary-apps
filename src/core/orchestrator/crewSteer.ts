@@ -13,12 +13,18 @@ import { NotOpenThere } from "../placed/crewMachines";
 import type { SecretAskEnded } from "../secrets/asks";
 import type { SecretBringEnded } from "../secrets/bring";
 import type { EndedUseReceipt } from "../secrets/requests";
-import { LOCAL_MACHINE_ID, type ModelSession } from "../session/session";
+import { LOCAL_MACHINE_ID, type ModelSession, type SessionEvent } from "../session/session";
 import { withoutOutsideWords } from "../storage/outsideDataScrub";
 import type { TaskRecord } from "../storage/taskRecords";
 import { TaskService } from "../tasks/taskService";
 import type { CrewCore } from "./crewCore";
-import type { SteerDelivery, SteerSource, TaskRuntime, UnreadSteer } from "./crewRuntime";
+import type {
+  HandedInput,
+  SteerDelivery,
+  SteerSource,
+  TaskRuntime,
+  UnreadSteer,
+} from "./crewRuntime";
 import { retiredResumeText } from "./crewSessions";
 import { laneOrder } from "./crewTurns";
 import { briefedPicturesLine, pendingPicturesLine } from "./handedPictures";
@@ -785,7 +791,7 @@ export class CrewSteer {
         const steered = this.steerIntoTurn(task, task.session, message + notice, [id], liveImages)
           .then((): SteerDelivery => {
             this.recordSteer(taskId, message, source, "mid-turn", id);
-            this.core.options.tasks.notePromptRows(taskId, [id], message);
+            this.noteRead(task, [id]);
             return "mid-turn";
           })
           .catch((caught: unknown): SteerDelivery => {
@@ -928,6 +934,46 @@ export class CrewSteer {
   }
 
   /**
+   * A turn's prompt is handed to its session: the only input it waits on, since a turn starts on
+   * an idle session and an attempt it refused before reading leaves nothing read. Its brief's
+   * receipt keeps where the prompt's context starts (`TaskService.notePromptContext`).
+   */
+  handPrompt(task: TaskRuntime, rows: readonly number[], prompt: string, context: number): void {
+    task.handedInputs = [handedInput(prompt, rows)];
+    this.core.options.tasks.notePromptContext(task.id, rows, prompt, context);
+  }
+
+  /**
+   * The session read an input: the oldest handed one with its words, or, once a model request
+   * begins, every one handed before it (INF-2603). Only then does the record note its rows as
+   * carried, so an attempt the session refused, or a row still waiting, claims no input.
+   */
+  readInput(task: TaskRuntime, event: SessionEvent): void {
+    const handed = task.handedInputs?.filter((input) => !input.read) ?? [];
+    const read =
+      event.type === "request_started"
+        ? handed
+        : event.type === "input_read"
+          ? handed.filter((input) => input.sha === event.textSha256).slice(0, 1)
+          : [];
+    for (const input of read) {
+      const noted = this.core.options.tasks.notePromptRows(task.id, input.rows, input.text);
+      // A steer recorded only once its session took it holds no event yet: noted then (`noteRead`).
+      if (noted > 0) task.handedInputs = task.handedInputs?.filter((given) => given !== input);
+      else input.read = true;
+    }
+  }
+
+  /** The rows `rows` now have their steered events: a read input that carried them is noted. */
+  private noteRead(task: TaskRuntime, rows: readonly number[]): void {
+    for (const input of task.handedInputs ?? []) {
+      if (!input.read || !input.rows.some((row) => rows.includes(row))) continue;
+      this.core.options.tasks.notePromptRows(task.id, input.rows, input.text);
+      task.handedInputs = task.handedInputs?.filter((given) => given !== input);
+    }
+  }
+
+  /**
    * Steer the running turn with lane rows already marked in flight. The
    * rows are the turn's before the session is asked, so a steer that lands
    * in the turn's own tail is known to the turn's end, which takes it back
@@ -948,7 +994,8 @@ export class CrewSteer {
     };
     task.unreadSteers.push(handed);
     const order = laneOrder(ids);
-    this.core.options.tasks.notePromptRows(task.id, ids, text);
+    const input = handedInput(text, ids);
+    task.handedInputs = [...(task.handedInputs ?? []), input];
     for (const id of ids) this.steeringRows.add(id);
     try {
       if (images) await session.steer(text, images, order);
@@ -957,6 +1004,7 @@ export class CrewSteer {
     } catch (caught) {
       undo();
       task.unreadSteers = task.unreadSteers.filter((steer) => steer !== handed);
+      task.handedInputs = task.handedInputs?.filter((given) => given !== input);
       throw caught;
     } finally {
       for (const id of ids) this.steeringRows.delete(id);
@@ -1202,4 +1250,8 @@ export class CrewSteer {
  */
 function handoverMissingLine(from: string): string {
   return `Files from ${from} were to come with the message below, but they did not arrive. If you need them, say so in your report.`;
+}
+
+function handedInput(text: string, rows: readonly number[]): HandedInput {
+  return { sha: createHash("sha256").update(text).digest("hex"), text, rows: [...rows] };
 }

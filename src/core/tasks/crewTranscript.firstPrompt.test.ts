@@ -4,6 +4,7 @@
  * adds its own context after both. The transcript reads the brief, the captain's line and the
  * context by where the turn put them, whatever the file's words quote.
  */
+import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CrewLine } from "@shared/crewTranscript";
@@ -57,12 +58,17 @@ describe("the Crewmate tab's first prompt, as the crew assembles it", () => {
     // and a second request is pending by the time the crew sends the brief and the line again.
     const later = "Is the toggle on the Layout page?";
     const { prompt } = crewmate;
-    // The session holds only the prompts it accepted, as its record does.
+    // The session holds only the prompts it accepted, as its record does, and says it read each.
     const accepted: string[] = [];
     crewmate.prompt = (text, images) => {
       if (crewmate.promptCalls.length > 0) {
         accepted.push(text);
-        return prompt(text, images);
+        const done = prompt(text, images);
+        crewmate.emit({
+          type: "input_read",
+          textSha256: createHash("sha256").update(text).digest("hex"),
+        });
+        return done;
       }
       crewmate.promptCalls.push(text);
       h.inbox.markDelivered([h.inbox.requestResponse(taskId, later).inboxId]);
@@ -82,15 +88,11 @@ describe("the Crewmate tab's first prompt, as the crew assembles it", () => {
     expect(first).toContain("The Theme row sits under Layout.");
     expect(first.lastIndexOf(question)).toBeGreaterThan(first.indexOf(TYPED));
     expect(Object.keys(receipt()?.data?.contexts ?? {})).toHaveLength(2);
-    // The captain's line is noted as carried by the prompt the session holds.
+    // The captain's line is noted as carried by the prompt the session read, and by no other.
     const line = h.tasks
       .timeline(taskId)
       .find((event) => event.kind === "steered" && event.actor === "captain");
-    expect(
-      (line?.data?.prompts as string[] | undefined)?.some((note) =>
-        note.startsWith(`${promptDigest(first)}:`),
-      ),
-    ).toBe(true);
+    expect(line?.data?.prompts).toEqual([`${promptDigest(first)}:1`]);
     // Once that turn ends, the first mate sends the file's own words: they read only where sent.
     const repeat = "The Theme row sits under Layout.";
     crewmate.emit({ type: "turn_end", taskId });
