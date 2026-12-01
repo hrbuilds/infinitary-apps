@@ -519,7 +519,7 @@ describe("the Crewmate tab's transcript", () => {
   it("reads a Pi input at its own saved entry, never a sibling sharing its parent", () => {
     const { dir, transcripts } = setup();
     const text = renderWake(typedLine(""));
-    const pictured = (id: number, reads: string[]): TaskEvent => {
+    const pictured = (id: number, reads: (string | undefined)[]): TaskEvent => {
       const line = steer(id, 20 + id, typedLine(""), "crewmate-tab");
       return {
         ...line,
@@ -568,18 +568,21 @@ describe("the Crewmate tab's transcript", () => {
         pi("e3", null, 51, text),
       ]),
     );
-    const sent = ofKind(
-      transcripts.of(task(), [pictured(1, ["id:pi-a/e3"]), pictured(2, [])], false).lines,
-      "sent",
-    );
-    expect(
-      sent.map(({ id, sent, queued }) => ({ at: id.split("#")[1], owner: sent?.owner.id, queued })),
-    ).toEqual([
+    // The second line's read came with no entry, as Pi's read does when its save is not found:
+    // it reads as sent by its own time, never at the unclaimed sibling with its words.
+    const read = (second: (string | undefined)[]) =>
+      ofKind(
+        transcripts.of(task(), [pictured(1, ["id:pi-a/e3"]), pictured(2, second)], false).lines,
+        "sent",
+      ).map(({ id, sent, queued }) => ({ at: id.split("#")[1], owner: sent?.owner.id, queued }));
+    expect(read([undefined])).toEqual([
+      { at: "2", owner: 2, queued: false },
       { at: "e2", owner: undefined, queued: false },
       { at: "e3", owner: 1, queued: false },
       { at: "e3", owner: undefined, queued: false },
-      { at: "2", owner: 2, queued: true },
     ]);
+    // With no read at all, it still waits.
+    expect(read([]).at(-1)).toEqual({ at: "2", owner: 2, queued: true });
   });
 
   // A session's read is noted on a steer already recorded, adding no event: a transcript read

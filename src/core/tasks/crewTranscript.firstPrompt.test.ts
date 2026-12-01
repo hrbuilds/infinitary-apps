@@ -183,4 +183,119 @@ describe("the Crewmate tab's first prompt, as the crew assembles it", () => {
     transcripts.of(record, h.tasks.timeline(taskId), false, served);
     expect(served).not.toHaveBeenCalled();
   });
+
+  // Messages from two senders the crew delivered together read where the session took them, each
+  // by its own sender: in a first prompt the session took only once rebuilt, and in a retry batch
+  // the sweep steered after both deliveries failed. A file's text never shows.
+  it("reads a captain's line and the first mate's message delivered together as each sender's, in a first prompt and in a retry batch", async () => {
+    initOverflowDir(scratchDir("infinitary-crew-first-prompt-overflow-"));
+    const crewmate = fakeCrewmate();
+    const h = setup(crewmate);
+    const install = deferred<{ outcome: "skipped" }>();
+    vi.mocked(h.workspace.installDependencies).mockReturnValue(install.promise);
+    const { taskId } = await h.supervisor.intake.commission({
+      title: "Theme toggle",
+      intent: intentOf("add a Theme toggle to Settings"),
+    });
+    await tick();
+    await h.supervisor.sessions.interruptCrewmate(taskId, "interrupt");
+    install.resolve({ outcome: "skipped" });
+    await tick();
+    const notes = "# Notes\n\nThe Theme row sits under Layout.\n";
+    const asked = "Check the Layout page first.";
+    const accepted: string[] = [];
+    const { prompt } = crewmate;
+    // The first attempt waits until the first mate's message is on its way, then is refused.
+    const refusal = deferred<void>();
+    let refused = false;
+    crewmate.prompt = (text, images, order) => {
+      if (!refused) {
+        refused = true;
+        crewmate.promptCalls.push(text);
+        return refusal.promise.then(() => Promise.reject(new NotOpenThere(taskId)));
+      }
+      accepted.push(text);
+      const done = prompt(text, images, order);
+      crewmate.emit({
+        type: "input_read",
+        textSha256: createHash("sha256").update(text).digest("hex"),
+        entry: `id:u${accepted.length}`,
+        ...(order ? { order } : {}),
+      });
+      return done;
+    };
+    await h.supervisor.steer.steerFromCrewmateTab(taskId, TYPED, {
+      files: [{ name: "notes.md", text: notes }],
+    });
+    await h.supervisor.steer.steerCrewmate(taskId, asked, "firstmate", { via: "tool" });
+    refusal.resolve();
+    await tick();
+    await h.supervisor.watch.sweepInbox(Date.now());
+    await h.supervisor.watch.sweepInbox(Date.now() + 120_000);
+    await vi.waitFor(() => expect(accepted).toHaveLength(1));
+    expect(refused).toBe(true);
+    expect(accepted[0]).toContain(TYPED);
+    expect(accepted[0]).toContain(asked);
+
+    // Mid-turn, a second line and message both fail to steer, and the sweep sends them as one.
+    const later = "Use the short name";
+    const followUp = "Say which page you chose.";
+    crewmate.steer.mockRejectedValue(new Error("The turn did not take the steer."));
+    await h.supervisor.steer.steerFromCrewmateTab(taskId, later, {
+      files: [{ name: "notes.md", text: notes }],
+    });
+    await h.supervisor.steer.steerCrewmate(taskId, followUp, "firstmate", { via: "tool" });
+    crewmate.steer.mockReset();
+    await h.supervisor.watch.sweepTaskLane(taskId, Date.now() + 3_600_000);
+    expect(crewmate.steer).toHaveBeenCalledTimes(1);
+    const batch = String(crewmate.steer.mock.calls[0]?.[0]);
+    expect(batch).toContain(later);
+    expect(batch).toContain(followUp);
+    crewmate.emit({
+      type: "input_read",
+      textSha256: createHash("sha256").update(batch).digest("hex"),
+      entry: "id:u2",
+      order: String(crewmate.steer.mock.calls[0]?.[2]),
+    });
+
+    const root = scratchDir("infinitary-crew-co-delivered-");
+    const dir = join(root, taskId, "sessions");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, `${SESSION}.jsonl`),
+      [accepted[0], batch]
+        .map(
+          (content, index) =>
+            `${JSON.stringify({
+              type: "user",
+              sessionId: SESSION,
+              uuid: `u${index + 1}`,
+              timestamp: new Date().toISOString(),
+              message: { role: "user", content },
+            })}\n`,
+        )
+        .join(""),
+    );
+    const record = h.tasks.get(taskId) as TaskRecord;
+    const lines = new CrewTranscripts({ recordDirOf: (id) => join(root, id, "sessions") }).of(
+      record,
+      h.tasks.timeline(taskId),
+      false,
+      (receipt) => h.tasks.servedBrief(receipt),
+    ).lines;
+    expect(
+      lines.flatMap((line) =>
+        line.kind === "sent"
+          ? [{ from: line.from, text: line.text, at: line.id.split("#")[1], queued: line.queued }]
+          : [],
+      ),
+    ).toEqual([
+      { from: "captain", text: TYPED, at: "u1", queued: false },
+      { from: "firstmate", text: asked, at: "u1", queued: false },
+      { from: "captain", text: later, at: "u2", queued: false },
+      { from: "firstmate", text: followUp, at: "u2", queued: false },
+    ]);
+    expect(JSON.stringify(lines)).not.toContain("The Theme row sits under Layout.");
+    expect(JSON.stringify(lines)).not.toContain("full text:");
+  });
 });
