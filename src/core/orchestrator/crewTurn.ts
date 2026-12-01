@@ -19,9 +19,11 @@ type End =
   | { kind: "stop"; pause?: TurnPause }
   | { kind: "cancel" | "settle" }
   | { kind: "pause"; pause: TurnPause };
-/** A steer the turn carries: its rows and the words the session was handed. */
-/** `heard` once the session's read of this steer named it (`CrewSteer.readInput`). */
-type CarriedSteer = { ids: number[]; text: string; heard?: boolean };
+/**
+ * A steer the turn carries: its rows, the words the session was handed and the hand-off it was
+ * handed as, `heard` once the session's read named that hand-off (`CrewSteer.readInput`).
+ */
+type CarriedSteer = { ids: number[]; text: string; handed?: object; heard?: boolean };
 type Batch = { ids: number[]; steers: CarriedSteer[] };
 type Phase =
   | { kind: "idle" | "stopped" }
@@ -152,10 +154,10 @@ export class CrewTurn {
   }
 
   /** A steer belongs to this exact batch even if its rejection arrives late. */
-  carrySteer(ids: number[], text: string): () => void {
+  carrySteer(ids: number[], text: string, handed?: object): () => void {
     if (!this.running || isRest(this.phase)) throw new Error("No running turn to steer");
     const batch = this.phase.batch;
-    const steer: CarriedSteer = { ids, text };
+    const steer: CarriedSteer = { ids, text, ...(handed ? { handed } : {}) };
     batch.ids.push(...ids);
     batch.steers.push(steer);
     return () => {
@@ -164,11 +166,22 @@ export class CrewTurn {
     };
   }
 
-  /** The session read the steer that carried `rows`: it is never handed back unheard. */
-  noteHeard(rows: readonly number[]): void {
+  /**
+   * The session read the steer handed as `handed`: it is never handed back unheard. Only that
+   * hand-off, never another steer that carries one of its rows again after a retry.
+   */
+  noteHeard(handed: object): void {
     if (isRest(this.phase)) return;
-    for (const steer of this.phase.batch.steers)
-      if (steer.ids.some((id) => rows.includes(id))) steer.heard = true;
+    for (const steer of this.phase.batch.steers) if (steer.handed === handed) steer.heard = true;
+  }
+
+  /**
+   * Whether row `id` rides a steer of this turn the session has not read: one it took, or one a
+   * computer that runs work answered undelivered, which the turn's end hands back.
+   */
+  carriesUnread(id: number): boolean {
+    if (isRest(this.phase)) return false;
+    return this.phase.batch.steers.some((steer) => !steer.heard && steer.ids.includes(id));
   }
 
   /**

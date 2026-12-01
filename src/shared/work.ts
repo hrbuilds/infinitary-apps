@@ -167,6 +167,9 @@ export function placedTaskFolders(tasksDir: string, task: string, worktreesDir?:
 
 const modelRefSchema = z.object({ provider: z.string().min(1), id: z.string().min(1) });
 
+/** The most pictures one prompt or steer carries to a computer that runs work. */
+export const SESSION_IMAGES_MAX = 16;
+
 const sessionImageSchema = z.object({
   mimeType: z.string().min(1).max(64),
   data: z.string().min(1).max(PICTURE_DATA_MAX_CHARS),
@@ -1283,7 +1286,7 @@ export const workOrders = {
     effect: "change",
     request: ordered({
       text: z.string(),
-      images: z.array(sessionImageSchema).max(16).optional(),
+      images: z.array(sessionImageSchema).max(SESSION_IMAGES_MAX).optional(),
       compaction: placedCompactionSchema.optional(),
     }),
     response: z.object({ turn: z.number().int().positive() }),
@@ -1293,7 +1296,7 @@ export const workOrders = {
     effect: "change",
     request: ordered({
       text: z.string(),
-      images: z.array(sessionImageSchema).max(16).optional(),
+      images: z.array(sessionImageSchema).max(SESSION_IMAGES_MAX).optional(),
     }),
     response: z.object({ delivered: z.boolean() }),
   },

@@ -14,11 +14,12 @@ import {
   type RepoDelivery,
 } from "@shared/repos";
 import { cutText } from "@shared/textCut";
+import { SESSION_IMAGES_MAX } from "@shared/work";
 import { AttachmentUnavailableError, loadImages } from "../attachments";
 import { capWithOverflow } from "../overflow";
 import type { CrewStatusEntry } from "../pi/crewTools";
 import { LOCAL_MACHINE_ID } from "../session/session";
-import { INBOX_ATTEMPT_MAX, type InboxRow } from "../storage/inboxStore";
+import { INBOX_ATTEMPT_MAX, INBOX_PENDING_LIMIT, type InboxRow } from "../storage/inboxStore";
 import type { TaskRecord } from "../storage/taskRecords";
 import { alreadyAllowed } from "../tasks/alreadyAllowed";
 import { hasStartQueueWait, queueWaitOf } from "../tasks/queueWait";
@@ -107,6 +108,9 @@ export class CrewFacts {
     // it - that message among them - wait with it and arrive behind it, and the marked rows go
     // out in mark order in the places marked rows hold. A due marked row past the pending
     // selection's limit joins it, or higher marks filling the selection would hold it forever.
+    // One delivery takes what one prompt or steer carries - the selection's limit of rows and the
+    // pictures a computer that runs work takes - as a prefix of that order, so what is left stays
+    // due behind what it follows.
     const marked = this.unreadMarks(taskId);
     const listed = new Set(pending.map((row) => row.id));
     const rows = [...pending, ...marked.filter((row) => !listed.has(row.id) && dueNow(row, now))];
@@ -121,12 +125,18 @@ export class CrewFacts {
     const inOrder = chosen
       .filter((row) => guidanceMarkOf(row.facts) !== undefined)
       .sort((a, b) => markOf(a) - markOf(b));
-    return this.served(
+    const served = this.served(
       taskId,
       chosen.map((row) =>
         guidanceMarkOf(row.facts) === undefined ? row : (inOrder.shift() as InboxRow),
       ),
     );
+    let pictures = 0;
+    const fits = served.findIndex((row, at) => {
+      pictures += rowAttachments([row]).length;
+      return at > 0 && (at >= INBOX_PENDING_LIMIT || pictures > SESSION_IMAGES_MAX);
+    });
+    return fits < 0 ? served : served.slice(0, fits);
   }
 
   /**
@@ -145,15 +155,22 @@ export class CrewFacts {
 
   /**
    * The lane's marked rows the conversation has not taken, lowest mark first: due, waiting out a
-   * retry, spent or stuck at its provider, or carried by a steer the session has not accepted
-   * yet. A row set aside holds its kept approval until the first mate's next message puts it
+   * retry, spent or stuck at its provider, or carried by a steer the session has not read yet -
+   * still being sent, or one a computer that runs work answered undelivered, whose rows go back
+   * only at the turn's end (`CrewTurn.carriesUnread`). A row set aside holds its kept approval until the first mate's next message puts it
    * back on the lane instead (`KeptApproval.strandGuidance`).
    */
   private unreadMarks(taskId: string): InboxRow[] {
     const inbox = this.core.options.inbox;
     return [
       ...inbox.allFor(taskId).filter((row) => row.escalatedAt === null),
-      ...inbox.inFlight(taskId).filter((row) => this.core.steer.steering(row.id)),
+      ...inbox
+        .inFlight(taskId)
+        .filter(
+          (row) =>
+            this.core.steer.steering(row.id) ||
+            this.core.tasks.get(taskId)?.turn.carriesUnread(row.id) === true,
+        ),
     ]
       .filter((row) => guidanceMarkOf(row.facts) !== undefined)
       .sort((a, b) => markOf(a) - markOf(b));

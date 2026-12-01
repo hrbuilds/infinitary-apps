@@ -991,7 +991,7 @@ export class CrewSteer {
     );
     const input = candidates.length === 1 ? candidates[0] : undefined;
     if (!input) return;
-    task.turn.noteHeard(input.rows);
+    task.turn.noteHeard(input);
     const note = inputNote(input.text, event.entry);
     // A steer recorded only once its session took it holds no event yet: noted then (`noteRead`).
     if (this.core.options.tasks.notePromptRows(task.id, input.rows, note) > 0)
@@ -1022,14 +1022,14 @@ export class CrewSteer {
     ids: number[],
     images?: TurnImage[],
   ): Promise<void> {
-    const undo = task.turn.carrySteer(ids, text);
+    const order = laneOrder(ids);
+    const input = handedInput(text, ids, task.handedTurns ?? 0, order);
+    const undo = task.turn.carrySteer(ids, text, input);
     const handed: UnreadSteer = {
       sha: createHash("sha256").update(text).digest("hex"),
       since: this.core.now(),
     };
     task.unreadSteers.push(handed);
-    const order = laneOrder(ids);
-    const input = handedInput(text, ids, task.handedTurns ?? 0, order);
     task.handedInputs = [...(task.handedInputs ?? []), input];
     for (const id of ids) this.steeringRows.add(id);
     try {

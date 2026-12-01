@@ -28,9 +28,11 @@ import {
 import { scratchDir } from "../../../tests/helpers/scratchDirs";
 import { standingApproval } from "../../../tests/helpers/settleHarness";
 import { seedDelivery } from "../../../tests/helpers/taskDelivery";
+import { CLAUDE_CONTROL_PROFILE } from "../claude/claudeQueryCore";
 import { PlacedTasks } from "../helper/placedTasks";
 import { initOverflowDir } from "../overflow";
 import { crewmateHandoverDir } from "../paths";
+import { PlacedSession, type PlacedSessionLink } from "../placed/placedSession";
 import { sendSourceFile } from "../placed/sourceFiles";
 import type { WorkDevices } from "../placed/workDevices";
 import { FIRSTMATE_RECIPIENT, InboxStore } from "../storage/inboxStore";
@@ -928,7 +930,14 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     h.crewmate.steer.mockReset();
     await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "And keep the label");
     await tick();
-    expect(String(h.crewmate.steer.mock.calls[0]?.[0])).toContain(`${GUIDANCE_MARK_WORDS} 3 `);
+    const third = h.crewmate.steer.mock.calls[0];
+    expect(String(third?.[0])).toContain(`${GUIDANCE_MARK_WORDS} 3 `);
+    h.crewmate.emit({
+      type: "input_read",
+      textSha256: sha256(String(third?.[0])),
+      entry: "id:u3",
+      order: String(third?.[2]),
+    });
     expect(keptApprovalLine(approval())).toContain("through mark 3 holds the merge");
     expect(declare(3).read).toBe(true);
     expect(approval().guidance).toMatchObject({ latest: 3, declared: 3 });
@@ -1031,15 +1040,157 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     expect(sent.indexOf("Like this")).toBeLessThan(sent.indexOf("How is it going?"));
   });
 
-  it("sends a due lower mark past the lane's selection limit first, ahead of the higher marks filling it", async () => {
+  it("steers a due lower mark past the lane's selection limit first, and the mark it leaves next", async () => {
     const h = await running();
     for (let mark = 2; mark <= 51; mark += 1)
-      h.inbox.enqueue(h.taskId, withGuidanceMark(`Line ${mark}`, mark));
-    h.inbox.enqueue(h.taskId, withGuidanceMark("Line 1", 1));
-    const due = h.supervisor.facts.deliverableRows(h.taskId, Date.now());
-    expect(due.map((row) => guidanceMarkOf(row.facts))).toEqual(
-      Array.from({ length: 51 }, (_, index) => index + 1),
+      h.inbox.enqueue(h.taskId, withGuidanceMark(`Line ${mark}.`, mark));
+    h.inbox.enqueue(h.taskId, withGuidanceMark("Line 1.", 1));
+    await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now());
+    expect(h.crewmate.steer).toHaveBeenCalledTimes(1);
+    const [told, , order] = h.crewmate.steer.mock.calls[0] ?? [];
+    const places = Array.from({ length: 50 }, (_, index) =>
+      String(told).indexOf(`Line ${index + 1}.`),
     );
+    expect(places.every((place) => place >= 0)).toBe(true);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+    expect(String(told)).not.toContain("Line 51.");
+
+    h.crewmate.emit({
+      type: "input_read",
+      textSha256: sha256(String(told)),
+      entry: "id:u7",
+      order,
+    });
+    await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now());
+    expect(h.crewmate.steer).toHaveBeenCalledTimes(2);
+    expect(String(h.crewmate.steer.mock.calls[1]?.[0])).toContain("Line 51.");
+  });
+
+  // A computer that runs work takes 16 pictures in one steer: lines past that wait for the next.
+  it("steers no more pictures at once than a computer that runs work takes, and the rest after", async () => {
+    const h = await running();
+    h.crewmate.steer.mockRejectedValue(new Error("The turn did not take the steer."));
+    for (let shot = 1; shot <= 17; shot += 1)
+      await h.supervisor.steer.steerFromCrewmateTab(h.taskId, `Shot ${shot}.`, {
+        images: [{ mimeType: "image/png" as const, data: PIXEL, name: `shot-${shot}.png` }],
+      });
+    await vi.waitFor(() => expect(steers(h, h.taskId)).toHaveLength(17));
+    h.crewmate.steer.mockReset();
+
+    await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now() + 3_600_000);
+    expect(h.crewmate.steer).toHaveBeenCalledTimes(1);
+    expect(h.crewmate.steer.mock.calls[0]?.[1]).toHaveLength(16);
+    expect(String(h.crewmate.steer.mock.calls[0]?.[0])).not.toContain("Shot 17.");
+    await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now() + 3_600_000);
+    expect(h.crewmate.steer).toHaveBeenCalledTimes(2);
+    expect(h.crewmate.steer.mock.calls[1]?.[1]).toHaveLength(1);
+    expect(String(h.crewmate.steer.mock.calls[1]?.[0])).toContain("Shot 17.");
+  });
+
+  // The computer that runs the work answers a steer undelivered when no turn runs there yet, and
+  // its words go back only at the turn's end here. The later line's mark waits for them, so the
+  // crewmate never reads mark 2 while mark 1 is still to come.
+  it("keeps a newer mark behind one a computer that runs work answered undelivered, until the turn's end sends both", async () => {
+    const h = await running();
+    seedDelivery(h.tasks, h.taskId, { mergeAuthorization: standingApproval() });
+    const answers = [false, true];
+    const steered: string[] = [];
+    const link: PlacedSessionLink = {
+      task: h.taskId,
+      backend: "claude",
+      recordDir: "/tmp/placed-record",
+      callbacks: undefined,
+      order: async (channel, args) => {
+        if (channel !== "inf:session:steer") throw new Error(`no ${channel} here`);
+        steered.push(String((args as [{ text: string }])[0].text));
+        return { delivered: answers.shift() ?? true } as never;
+      },
+      inReach: () => true,
+      takesIdleLetGo: () => false,
+      copy: async () => {},
+      interrupted: () => "",
+      unheard: () => "",
+      released: () => {},
+    };
+    const placed = new PlacedSession(link, CLAUDE_CONTROL_PROFILE, {
+      sessionId: "0f3a2c1e-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+      backend: "claude",
+      controlProfile: CLAUDE_CONTROL_PROFILE,
+      streaming: false,
+    });
+    h.crewmate.steer.mockImplementation((text, images, order) => placed.steer(text, images, order));
+    h.crewmate.takeUndeliveredSteers = () => placed.takeUndeliveredSteers();
+
+    await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "Like this");
+    await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "Merge it");
+    await tick();
+    expect(steers(h, h.taskId)).toEqual(["mid-turn", "recorded-retrying"]);
+    await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now() + 3_600_000);
+    expect(steered).toHaveLength(1);
+    expect(steered[0]).toContain(`${GUIDANCE_MARK_WORDS} 1 `);
+    expect(
+      outstandingGuidance(h.tasks.get(h.taskId)?.delivery?.mergeAuthorization ?? never()),
+    ).toBe(2);
+
+    const handed = h.crewmate.promptCalls.length;
+    h.crewmate.finishPrompt();
+    await vi.waitFor(() => expect(h.crewmate.promptCalls).toHaveLength(handed + 1));
+    const next = String(h.crewmate.promptCalls.at(-1));
+    const places = [
+      "Like this",
+      `${GUIDANCE_MARK_WORDS} 1 `,
+      "Merge it",
+      `${GUIDANCE_MARK_WORDS} 2 `,
+    ].map((words) => next.indexOf(words));
+    expect(places.every((place) => place >= 0)).toBe(true);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+  });
+
+  // A read can name a steer from the turn before after its rows went back and rode a new steer
+  // beside another line. It counts for the hand-off it names alone: the new steer, which the
+  // session never took, goes back whole at the turn's end, the other line with it.
+  it("hands back a retried steer at the turn's end when a late read names only the earlier hand-off of its row", async () => {
+    const h = await running();
+    await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "Line A.");
+    await tick();
+    const [earlier, , earlierOrder] = h.crewmate.steer.mock.calls[0] ?? [];
+    // A provider failure ends the turn: Line A goes back on the lane, waiting out its retry.
+    h.crewmate.emit({
+      type: "turn_failed",
+      taskId: h.taskId,
+      error: "Error Code null: Internal error during token generation",
+    });
+    h.crewmate.emit({ type: "turn_end", taskId: h.taskId });
+    h.crewmate.finishPrompt();
+    await tick();
+    await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "Line C.");
+    await vi.waitFor(() => expect(String(h.crewmate.promptCalls.at(-1))).toContain("Line C."));
+    expect(String(h.crewmate.promptCalls.at(-1))).not.toContain("Line A.");
+    h.crewmate.steer.mockRejectedValueOnce(new Error("The turn did not take the steer."));
+    await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "Line B.");
+    await vi.waitFor(() => expect(steers(h, h.taskId).at(-1)).toBe("recorded-retrying"));
+
+    await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now() + 20 * 3_600_000);
+    const retried = String(h.crewmate.steer.mock.lastCall?.[0]);
+    expect(retried).toContain("Line A.");
+    expect(retried).toContain("Line B.");
+    h.crewmate.emit({
+      type: "input_read",
+      textSha256: sha256(String(earlier)),
+      entry: "id:u4",
+      order: String(earlierOrder),
+    });
+    let left = [retried];
+    h.crewmate.takeUndeliveredSteers = () => {
+      const taken = left;
+      left = [];
+      return taken;
+    };
+
+    const handed = h.crewmate.promptCalls.length;
+    h.crewmate.finishPrompt();
+    await vi.waitFor(() => expect(h.crewmate.promptCalls).toHaveLength(handed + 1));
+    expect(String(h.crewmate.promptCalls.at(-1))).toContain("Line B.");
   });
 
   // An approval saved without the marks before it, as one from an older version is, numbers from 1
@@ -1349,6 +1500,10 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     });
   });
 });
+
+function never(): never {
+  throw new Error("no approval on the task");
+}
 
 function sha256(text: string): string {
   return createHash("sha256").update(text).digest("hex");

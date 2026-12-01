@@ -84,6 +84,8 @@ export const INBOX_GRACE_MS = 90_000;
 export const WAKE_COALESCE_MS = 3_000;
 /** Attempts before a task-lane row escalates (FM_TASK_INBOX_RING_MAX). */
 export const INBOX_ATTEMPT_MAX = 3;
+/** The most due rows `pending` selects, unless asked for fewer. */
+export const INBOX_PENDING_LIMIT = 50;
 /**
  * The honest retry's backoff after the nth provider failure of a row (the
  * captain's Q1): 90 s, 3 min, 5 min, 10 min, then every 15 min, forever.
@@ -590,7 +592,7 @@ export class InboxStore {
         recipient,
         now,
         ...(options.maxAttempts !== undefined ? [options.maxAttempts] : []),
-        options.limit ?? 50,
+        options.limit ?? INBOX_PENDING_LIMIT,
       ) as Row[];
     return rows.map(fromRow);
   }
