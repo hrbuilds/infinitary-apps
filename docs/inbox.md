@@ -27,6 +27,7 @@ A task lane has nowhere else to go, exactly as the first mate's lane has none.
 
 - A `turn_failed` that `src/shared/authFailure.ts` does not classify as a sign-in problem releases its rows through `InboxStore.releaseAfterProviderFailure`: the attempt is given back, `failures` counts one more, `failing_since` remembers when the row first failed, and `next_attempt_at` is the backoff - 90 s, 3 min, 5 min, 10 min, then every 15 min, forever (`INBOX_BACKOFF_MS`).
   Nothing is ever parked for a provider failure; the row is delivered on the first attempt after the provider answers.
+  The captain's guidance marks are read in the order given: a marked row behind a marked one waiting out its backoff waits with it (`CrewFacts.deliverableRows`), and a new marked steer behind an older marked row no turn holds yet is kept on the lane for the sweep to steer with it (`CrewFacts.markedBehind`), so a crewmate never declares a newer mark first.
 - A turn that failed on the model's context limit (`contextOverflow`) takes no honest retry: its conversation would only fail again, with its rows appended once more each time.
   Its crewmate continues once in a fresh conversation, and a second such failure there wakes the first mate instead, and the task's next wake opens a new conversation (`docs/firstmate-runaway-hardening.md`, "Conversation length").
 - A provider error Pi retries inside the same prompt is not a `turn_failed` until that retry fails or is cancelled (`holdingRecoverableAttempt`, `src/core/pi/session.ts`).
@@ -182,7 +183,7 @@ A first mate `steer_crewmate` with `files_from` (INF-3060) records its message o
 Until the files arrive, that line says they did not, so a quit or a failed hand-over leaves a message that says so rather than none.
 A task that has not started takes the files once it has, and one whose start failed waits open for its retry, so the files wait for that start too (`CrewStarts.nextStart`).
 A task whose start has claimed it, its crewmate's conversation still opening, takes them in its folder at once, as a started task does.
-Once they arrive, the line is revised to say where they are (`InboxStore.revise`), and the lane goes on: the crewmate reads the line, the message and every first mate message recorded behind it (`after-files`) together, in the order sent.
+Once they arrive, the line is revised to say where they are (`InboxStore.revise`), and the lane goes on: the crewmate reads the line, the message and every message recorded behind it, the captain's too (`after-files`), together, in the order sent.
 A failed hand-over leaves the line as it is and wakes the first mate once (`handover-failed`).
 
 A steer whose message carried more pictures than ride with it crosses the same way (`CrewSteer.steerInternal`): it is recorded when it is accepted, with its place on the lane and any mark that holds the captain's kept merge, saying its other pictures did not reach the hand-over folder, and it holds the lane while their copies cross.

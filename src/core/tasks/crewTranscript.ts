@@ -22,7 +22,8 @@ import { planItemStateSchema } from "@shared/taskPlan";
 import { cutText, cutTextEnd } from "@shared/textCut";
 import { runsTaskCommand, taskCommandShown } from "../axi/names";
 import { redactObserveText } from "../observe/redact";
-import { spanWords, steerFiles, steerTyped } from "../storage/sentFiles";
+import { CAPTAIN_WORDS_HEAD } from "../orchestrator/captainWakes";
+import { withoutOutsideWords } from "../storage/outsideDataScrub";
 import { steerPictures } from "../storage/sentPictureRead";
 import {
   CLIENT_INTERRUPT_NOTICE,
@@ -366,8 +367,9 @@ function sentLines(
   steers: readonly TaskEvent[],
   delivered: Set<number>,
 ): CrewLine[] {
-  // The record keeps a steer's text redacted, so it is found in the prompt as redacted.
-  const prompt = redactObserveText(text);
+  // The record keeps a steer's text as `TaskTurns.recordSteer` wrote it - outside words noted,
+  // then redacted - so it is found in the prompt written the same way.
+  const prompt = redactObserveText(withoutOutsideWords(text, at));
   // Where in the prompt a steer stands, each place read once, so two steers with the same words
   // (two lines of pictures or files alone) are two places, never one place twice.
   const taken = new Set<number>();
@@ -391,12 +393,21 @@ function sentLines(
   // as the next turn - reads as its sender's line again, never as the app's.
   const carried = fresh.length > 0 ? fresh : steers.filter(carries(false));
   if (carried.length === 0) {
-    return [{ kind: "sent", id, at, from: "app", text: bounded(prompt), queued: false }];
+    // A captain's message no steer was matched to stops at its lead: what follows is theirs and
+    // its files, which the app's own line never shows.
+    const shown = captainLead(prompt) ?? prompt;
+    return [{ kind: "sent", id, at, from: "app", text: bounded(shown), queued: false }];
   }
   return carried.map((steer, index) => {
     delivered.add(steer.id);
     return steerLine(steer, carried.length === 1 ? id : `${id}#${index}`, at, false);
   });
+}
+
+/** The host's lead of a captain's message, before their words; undefined for any other prompt. */
+function captainLead(prompt: string): string | undefined {
+  const head = prompt.indexOf(CAPTAIN_WORDS_HEAD);
+  return head < 0 ? undefined : prompt.slice(0, head).trimEnd();
 }
 
 function steerLine(

@@ -35,6 +35,7 @@ import {
   renderWake,
   replyWordsSpan,
   type WakeBody,
+  type WakeFacts,
   withAttachmentsDropped,
   withAttachmentsKept,
   withGuidanceMark,
@@ -762,6 +763,13 @@ export class CrewSteer {
           return "queued-next-turn";
         }
         const id = enqueue();
+        if (this.core.facts.markedBehind(taskId, id)) {
+          // An older guidance mark not yet handed over - one waiting out a retry - is read first:
+          // the sweep steers this with it, in order, once it is due.
+          this.recordSteer(taskId, message, source, "recorded-retrying", id);
+          void this.core.watch.sweepTaskLane(taskId, this.core.now());
+          return "recorded-retrying";
+        }
         this.core.options.inbox.markDelivered([id]);
         this.announceReach(taskId);
         // Handled when the turn it landed in ends: ack rides turnComplete.
@@ -1069,22 +1077,23 @@ export class CrewSteer {
   }
 
   /**
-   * A held reply's row, its files arrived: the words saying they had not are replaced by what
-   * they are now, wherever the row's facts wrap the reply (a guidance mark, kept pictures).
+   * A held reply's row, its files arrived: its `files` fact now carries them, beneath whatever
+   * wraps the reply (kept pictures, a guidance mark); its words and every other fact stay as typed.
    */
   private reviseFiles(rowId: number, there: string): void {
     const kept = this.core.options.inbox.get(rowId);
     if (!kept?.facts || kept.deliveredAt !== null) return;
-    const swap = (value: unknown): unknown =>
-      value === CAPTAIN_FILES_MISSING
-        ? there
-        : Array.isArray(value)
-          ? value.map(swap)
-          : value && typeof value === "object"
-            ? Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, swap(inner)]))
-            : value;
+    const withFiles = (facts: WakeFacts): WakeFacts =>
+      facts.kind === "thread-reply"
+        ? { ...facts, files: there }
+        : (facts.kind === "kept-merge-guidance" ||
+              facts.kind === "attachments-kept" ||
+              facts.kind === "attachments-dropped") &&
+            typeof facts.guidance !== "string"
+          ? ({ ...facts, guidance: withFiles(facts.guidance) } as WakeFacts)
+          : facts;
     this.core.options.inbox.revise(rowId, {
-      facts: swap(kept.facts) as typeof kept.facts,
+      facts: withFiles(kept.facts),
       ...(kept.ways ? { ways: kept.ways } : {}),
     });
   }

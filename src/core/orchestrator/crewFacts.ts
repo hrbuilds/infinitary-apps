@@ -35,7 +35,7 @@ import type { AccountServeability } from "./idleLadder";
 import { blockedText, gateText } from "./intake";
 import type { PersonalBriefFacts } from "./intentBrief";
 import { reviewCoversHead, reviewPassesUnpushed } from "./reviewCarry";
-import { oneRequestOfRows, rowAttachments } from "./wakes";
+import { guidanceMarkOf, rowAttachments } from "./wakes";
 import { deliverableOf } from "./workShape";
 
 /**
@@ -109,7 +109,32 @@ export class CrewFacts {
 
   private dueRows(taskId: string, now: number): InboxRow[] {
     const rows = this.core.options.inbox.pending(taskId, now, { maxAttempts: INBOX_ATTEMPT_MAX });
-    return this.served(taskId, rows);
+    // A captain's guidance mark is read in the order it was given: marked rows behind a marked one
+    // waiting out its retry wait with it, so the crewmate never declares a newer mark first.
+    const backingOff = this.core.options.inbox
+      .deliverable(taskId, INBOX_ATTEMPT_MAX)
+      .find(
+        (row) =>
+          row.nextAttemptAt !== null &&
+          row.nextAttemptAt > now &&
+          guidanceMarkOf(row.facts) !== undefined,
+      );
+    return this.served(
+      taskId,
+      backingOff
+        ? rows.filter((row) => row.id < backingOff.id || guidanceMarkOf(row.facts) === undefined)
+        : rows,
+    );
+  }
+
+  /** Whether lane row `id` carries a guidance mark behind an older marked row no turn holds yet. */
+  markedBehind(taskId: string, id: number): boolean {
+    const rows = this.core.options.inbox.deliverable(taskId, INBOX_ATTEMPT_MAX);
+    const row = rows.find((candidate) => candidate.id === id);
+    return (
+      guidanceMarkOf(row?.facts) !== undefined &&
+      rows.some((older) => older.id < id && guidanceMarkOf(older.facts) !== undefined)
+    );
   }
 
   /**

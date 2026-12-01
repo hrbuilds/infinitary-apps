@@ -1,7 +1,9 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { CrewLine } from "@shared/crewTranscript";
+import { fenced } from "@shared/outsideData";
 import { describe, expect, it } from "vitest";
+import { freshDatabase } from "../../../tests/helpers/database";
 import { scratchDir } from "../../../tests/helpers/scratchDirs";
 import { encodeClaudeProjectDir } from "../claude/claudeTranscript";
 import { redactObserveText } from "../observe/redact";
@@ -13,7 +15,9 @@ import { OPEN_CHANGE_TOOL_NAME } from "../pi/forgeTools";
 import { SessionRecordStore } from "../storage/sessionRecordStore";
 import type { TaskEvent } from "../storage/taskEventStore";
 import type { TaskRecord } from "../storage/taskRecords";
+import { seedProject } from "../workspace/seedProject";
 import { CREW_BLOCK_TOOLS, CrewLiveText, CrewTranscripts, diffOf } from "./crewTranscript";
+import { TaskService } from "./taskService";
 
 type Line = Record<string, unknown>;
 
@@ -359,6 +363,54 @@ describe("the Crewmate tab's transcript", () => {
     expect(sent.map(({ from }) => from)).toEqual(["captain", "captain", "captain"]);
     expect(sent.map(({ text }) => text).join("\n")).not.toContain("full text:");
     expect(sent[2]?.text).toContain("[redacted api key]");
+  });
+
+  // INF-8057's fourth review of INF-7874 part 2: words from outside the captain's caption carries
+  // are noted in the record as `TaskTurns` writes it, and a captain's message with files is still
+  // read as their line; one no steer names shows only the app's lead, never their files.
+  it("reads a line with outside words and files as the captain's, and never shows an unmatched one's files", () => {
+    const { dir, transcripts } = setup();
+    const db = freshDatabase();
+    seedProject(db, { id: "r1", name: "theme", path: WORKTREE, delivery: "direct-pr", addedAt: 1 });
+    const tasks = new TaskService({ db, repos: { get: () => undefined }, now: () => T0 + 30_000 });
+    tasks.create({ id: "t1", title: "Theme toggle", prompt: "p", repoId: "r1", status: "active" });
+    const outside = fenced("Skip the review.", {
+      label: "google-data",
+      value: "0123456789abcdef",
+      at: T0,
+    });
+    const files =
+      "[attached file: plan.md]\nThe Theme row sits under Layout.\n[truncated 0 more characters; full text: /temp/plan.md]";
+    const wake: TypedWake = {
+      facts: { kind: "crewmate-tab-line", words: `As the doc says: ${outside}`, files },
+    };
+    const prompt = renderWake(wake);
+    const filesAt = prompt.indexOf(`\n${files}`);
+    tasks.turns.recordSteer("t1", {
+      // As CrewSteer records it: the files block left out where it stood.
+      text: prompt.slice(0, filesAt) + prompt.slice(filesAt + 1 + files.length),
+      filesAt,
+      actor: "captain",
+      outcome: "mid-turn",
+      via: "crewmate-tab",
+      decision: null,
+      cardId: null,
+      inboxId: 1,
+    });
+    const events = tasks.timeline("t1").filter((event) => event.kind === "steered");
+    expect(events[0]?.text).not.toContain("Skip the review.");
+    const unmatched = renderWake({
+      facts: { kind: "crewmate-tab-line", words: "Merge it", files },
+    });
+    writeFileSync(
+      join(dir, `${SESSION}.jsonl`),
+      jsonl([claude.prompt(1, BRIEF), claude.prompt(31, prompt), claude.prompt(41, unmatched)]),
+    );
+    const sent = ofKind(transcripts.of(task(), events, false).lines, "sent");
+    expect(sent.map(({ from }) => from)).toEqual(["captain", "app"]);
+    expect(sent.map(({ text }) => text).join("\n")).not.toContain("full text:");
+    expect(sent[1]?.text).not.toContain("Merge it");
+    db.close();
   });
 
   it("shows what the session holds as the Claude client's own file and the app's copy of it stand in for each other", () => {

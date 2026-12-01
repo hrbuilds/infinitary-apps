@@ -25,6 +25,8 @@ import {
   workComputer,
 } from "../../../tests/helpers/crewHarness";
 import { scratchDir } from "../../../tests/helpers/scratchDirs";
+import { standingApproval } from "../../../tests/helpers/settleHarness";
+import { seedDelivery } from "../../../tests/helpers/taskDelivery";
 import { PlacedTasks } from "../helper/placedTasks";
 import { initOverflowDir } from "../overflow";
 import { crewmateHandoverDir } from "../paths";
@@ -34,7 +36,7 @@ import { HANDOVER_IN_DIR_NAME, handoverFileName, keepHandoverFiles } from "../ta
 import { seedTask } from "../tasks/seedTask";
 import { TaskService } from "../tasks/taskService";
 import { BACKLOG_STEER_LINE } from "./crewTurns";
-import { renderWake } from "./wakes";
+import { GUIDANCE_MARK_WORDS, renderWake } from "./wakes";
 
 fakeCrewTimersEachTest();
 
@@ -545,6 +547,34 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     ]);
   });
 
+  // INF-8057's fourth review of INF-7874 part 2: a captain line steered into the turn ahead of an
+  // older one waiting out its retry would carry a newer guidance mark the crewmate could declare
+  // before reading the older line; the lane is read in the order it was written.
+  it("keeps a newer guidance mark behind an older one waiting out its retry, and steers both in order", async () => {
+    const h = await running();
+    // The captain's kept merge approval stands, so each line takes the next guidance mark.
+    seedDelivery(h.tasks, h.taskId, { mergeAuthorization: standingApproval() });
+    h.crewmate.steer.mockRejectedValueOnce(new Error("The turn did not take the steer."));
+    expect(await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "Like this")).toEqual({
+      ok: true,
+    });
+    await vi.waitFor(() => expect(steers(h, h.taskId)).toEqual(["recorded-retrying"]));
+    expect(await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "Merge it")).toEqual({
+      ok: true,
+    });
+    await tick();
+    expect(steers(h, h.taskId)).toEqual(["recorded-retrying", "recorded-retrying"]);
+    expect(h.crewmate.steer).toHaveBeenCalledTimes(1);
+
+    await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now() + 3_600_000);
+    expect(h.crewmate.steer).toHaveBeenCalledTimes(2);
+    const told = String(h.crewmate.steer.mock.calls[1]?.[0]);
+    expect(told.indexOf("Like this")).toBeGreaterThanOrEqual(0);
+    expect(told.indexOf("Like this")).toBeLessThan(told.indexOf(`${GUIDANCE_MARK_WORDS} 1 `));
+    expect(told.indexOf(`${GUIDANCE_MARK_WORDS} 1 `)).toBeLessThan(told.indexOf("Merge it"));
+    expect(told.indexOf("Merge it")).toBeLessThan(told.indexOf(`${GUIDANCE_MARK_WORDS} 2 `));
+  });
+
   // INF-8057's review of INF-7874 part 2: a file given in the Crewmate tab's box or a card reply
   // reaches a crewmate on a computer that runs work whole, through that computer's own receiving
   // door (`PlacedTasks.sourceFile`, here in a scratch folder), before the crewmate reads it.
@@ -705,6 +735,28 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
       expect(told.indexOf("Like this")).toBeLessThan(told.indexOf(`full text: ${h.there}]`));
       expect(told.indexOf(`full text: ${h.there}]`)).toBeLessThan(told.indexOf("Merge it"));
       expect(told).not.toContain("did not arrive");
+    });
+
+    it("puts a reply's arrived files only in its files, never in words that match their notice", async () => {
+      const h = await placed();
+      const cardId = h.supervisor.cards.emitCrewmateCard(
+        h.taskId,
+        { id: "theme-notice", title: "Did the notes arrive?", body: "<p>Say.</p>", actions: [] },
+        "Count presses",
+        "Scripted model",
+        undefined,
+        false,
+      );
+      const notice =
+        "The captain sent text files with this message, but they did not arrive on this computer. If you need them, say so in your report.";
+      h.takes();
+      h.supervisor.cardActions.replyToCard(cardId, notice, undefined, undefined, undefined, [
+        { name: "notes.md", text: notes },
+      ]);
+      await vi.waitFor(() => expect(h.crewmate.steer).toHaveBeenCalledTimes(1));
+      const told = String(h.crewmate.steer.mock.calls[0]?.[0]);
+      expect(told.split(notice)).toHaveLength(2);
+      expect(told.indexOf(notice)).toBeLessThan(told.indexOf(`full text: ${h.there}]`));
     });
   });
 });

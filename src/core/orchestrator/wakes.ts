@@ -506,6 +506,17 @@ export function withGuidanceMark(body: WakeBody, mark: number): TypedWake {
   };
 }
 
+/** The guidance mark a lane row's message carries, beneath the pictures that wrap it, if any. */
+export function guidanceMarkOf(facts: WakeFacts | undefined): number | undefined {
+  if (facts?.kind === "kept-merge-guidance") return facts.mark;
+  if (
+    (facts?.kind === "attachments-kept" || facts?.kind === "attachments-dropped") &&
+    typeof facts.guidance !== "string"
+  )
+    return guidanceMarkOf(facts.guidance);
+  return undefined;
+}
+
 /** The pictures a lane row's message keeps copies of, in order: a choice's included. */
 export function rowAttachments(rows: readonly InboxRow[]): AttachmentRef[] {
   return rows.flatMap((row) => {
