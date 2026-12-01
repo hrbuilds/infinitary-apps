@@ -61,13 +61,20 @@ test("chosen pictures and files wait in the Crewmate tab's box and leave as a li
   await stageAtRest();
   const box = () => document.querySelector<HTMLElement>("[data-task-crewmate] .fm-crew-box");
   const pictures = () => box()?.querySelectorAll("[data-card-reply-picture]").length ?? 0;
-  const fileChips = () => box()?.querySelectorAll("[data-crew-files] > *").length ?? 0;
+  const fileChips = () =>
+    box()?.querySelectorAll("[data-crew-files] > :not([data-card-reply-picture])").length ?? 0;
   const addFiles = page.getByRole("button", { name: m.cardCrewmateAddFiles() });
 
   // A picture and a text file, chosen with Add files, wait as chips; Enter sends them alone.
   await userEvent.click(addFiles);
   await expect.poll(pictures).toBe(1);
   await expect.poll(fileChips).toBe(1);
+  // The captain's ask on this change: pictures and files sit side by side, not stacked.
+  const [picture, file] = [
+    "[data-card-reply-picture]",
+    "[data-crew-files] > :not([data-card-reply-picture])",
+  ].map((chip) => box()?.querySelector(chip)?.getBoundingClientRect());
+  expect(picture && file && picture.top < file.bottom && file.top < picture.bottom).toBe(true);
   await userEvent.click(field);
   await userEvent.keyboard("{Enter}");
   await expect.poll(() => bridge.requests("inf:task:steer").length).toBe(1);

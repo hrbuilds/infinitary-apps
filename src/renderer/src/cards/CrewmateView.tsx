@@ -400,7 +400,7 @@ function Composer({
         data-file-drop={drop.over ? "over" : undefined}
         {...drop.handlers}
       >
-        {(pastes.length > 0 || preparing) && (
+        {(pastes.length > 0 || images.length > 0 || preparing) && (
           <div className="fm-crew-held" data-crew-files="">
             {pastes.map((paste) => (
               <PastedTextChip
@@ -409,14 +409,15 @@ function Composer({
                 onRemove={() => useShellStore.getState().removeReplyPaste(pageNotes, paste.id)}
               />
             ))}
+            <ReplyPictureChips
+              inRow
+              images={images}
+              sending={sending}
+              onRemove={(id) => useShellStore.getState().removeReplyImage(pageNotes, id)}
+            />
             {files && <PendingFileChips intake={files} />}
           </div>
         )}
-        <ReplyPictureChips
-          images={images}
-          sending={sending}
-          onRemove={(id) => useShellStore.getState().removeReplyImage(pageNotes, id)}
-        />
         <div className="fm-crew-compose" data-crew-composer="" data-focus={focus ? "" : undefined}>
           <span className="prompt" aria-hidden="true">
             {/* i18n-exempt: a symbol */}
