@@ -51,6 +51,11 @@ export function isStandingNotice(row: InboxRow): boolean {
   );
 }
 
+/** A marked lane row's guidance mark. */
+function markOf(row: InboxRow): number {
+  return guidanceMarkOf(row.facts) ?? 0;
+}
+
 /**
  * How long a lane row still witnesses a crewmate moving after it was
  * created, last tried or fell due: the sweep serves a due row within a
@@ -109,27 +114,42 @@ export class CrewFacts {
 
   private dueRows(taskId: string, now: number): InboxRow[] {
     const rows = this.core.options.inbox.pending(taskId, now, { maxAttempts: INBOX_ATTEMPT_MAX });
-    // A captain's guidance mark is read in the order it was given: marked rows wait behind an
-    // older marked one the conversation has not taken, so the crewmate never declares a newer
-    // mark first and leaves an older one unread.
+    // A captain's guidance mark is read in the order of its marks, which a declaration clears
+    // through: marked rows wait behind a lower mark the conversation has not taken, so the
+    // crewmate never declares a newer mark first and leaves an older one unread. A row the first
+    // mate's message put back carries a new mark under its old row, so the rows recorded after
+    // it - that message among them - wait with it and arrive behind it.
     const due = new Set(rows.map((row) => row.id));
-    const holding = this.unreadMarks(taskId).find((row) => !due.has(row.id));
+    const marked = this.unreadMarks(taskId);
+    const holding = marked.find((row) => !due.has(row.id));
+    if (!holding) return this.served(taskId, rows);
+    const held = markOf(holding);
+    const putBack = marked.find((row) => markOf(row) > held && row.id < holding.id);
     return this.served(
       taskId,
-      holding
-        ? rows.filter((row) => row.id < holding.id || guidanceMarkOf(row.facts) === undefined)
-        : rows,
+      rows.filter((row) => {
+        const mark = guidanceMarkOf(row.facts);
+        return mark === undefined ? !putBack || row.id < putBack.id : mark < held;
+      }),
     );
   }
 
-  /** Whether lane row `id` carries a guidance mark behind an older marked row not yet taken. */
+  /**
+   * Whether lane row `id` waits behind guidance the conversation has not taken: a marked row
+   * behind a lower mark, or any row recorded after a put-back row (`deliverableRows`).
+   */
   markedBehind(taskId: string, id: number): boolean {
     const marked = this.unreadMarks(taskId);
-    return marked.some((row) => row.id === id) && marked.some((older) => older.id < id);
+    const own = marked.find((row) => row.id === id);
+    if (own) return marked.some((other) => markOf(other) < markOf(own));
+    return marked.some(
+      (row) =>
+        row.id < id && marked.some((other) => markOf(other) < markOf(row) && other.id > row.id),
+    );
   }
 
   /**
-   * The lane's marked rows the conversation has not taken, oldest first: due, waiting out a
+   * The lane's marked rows the conversation has not taken, lowest mark first: due, waiting out a
    * retry, spent or stuck at its provider, or carried by a steer the session has not accepted
    * yet. A row set aside holds its kept approval until the first mate's next message puts it
    * back on the lane instead (`KeptApproval.strandGuidance`).
@@ -141,7 +161,7 @@ export class CrewFacts {
       ...inbox.inFlight(taskId).filter((row) => this.core.steer.steering(row.id)),
     ]
       .filter((row) => guidanceMarkOf(row.facts) !== undefined)
-      .sort((a, b) => a.id - b.id);
+      .sort((a, b) => markOf(a) - markOf(b));
   }
 
   /**

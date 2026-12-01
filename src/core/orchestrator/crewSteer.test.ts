@@ -33,6 +33,7 @@ import { initOverflowDir } from "../overflow";
 import { crewmateHandoverDir } from "../paths";
 import { sendSourceFile } from "../placed/sourceFiles";
 import type { WorkDevices } from "../placed/workDevices";
+import { FIRSTMATE_RECIPIENT, InboxStore } from "../storage/inboxStore";
 import { inputNote } from "../tasks/crewTranscript";
 import { HANDOVER_IN_DIR_NAME, handoverFileName, keepHandoverFiles } from "../tasks/handoverFiles";
 import { seedTask } from "../tasks/seedTask";
@@ -788,6 +789,20 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
         await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now() + hour * 3_600_000);
     };
 
+    // The first mate's wakes go to its own lane, as the app's first mate takes them.
+    h.supervisor.setFirstmateHooks({
+      notifyOp: (wake, origin, ref) => {
+        h.inbox.enqueueWake(FIRSTMATE_RECIPIENT, wake, origin, ref);
+      },
+      notifyCaptainChoice: vi.fn(),
+      retryConverse: vi.fn(),
+    });
+    const setAsideWakes = (inbox: InboxStore = h.inbox) =>
+      inbox
+        .allFor(FIRSTMATE_RECIPIENT)
+        .filter((row) => row.facts?.kind === "guidance-set-aside")
+        .map(renderWake);
+
     h.crewmate.steer.mockRejectedValue(new Error("The turn did not take the steer."));
     await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "Like this");
     await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "Keep it narrow");
@@ -796,13 +811,17 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     );
     const [first, second] = h.inbox.allFor(h.taskId).map((row) => row.id);
 
-    // A stop before the first mate's wake is queued sets nothing aside and holds nothing extra.
-    vi.spyOn(h.ops, "push").mockImplementationOnce(() => {
+    // A stop just after the first mate's wake is written sets nothing aside, holds nothing extra
+    // and leaves no wake.
+    const enqueueWake = h.inbox.enqueueWake.bind(h.inbox);
+    vi.spyOn(h.inbox, "enqueueWake").mockImplementationOnce((...args) => {
+      enqueueWake(...args);
       throw new Error("The app stopped.");
     });
     await expect(setAside(1)).rejects.toThrow("The app stopped.");
     expect(h.inbox.allFor(h.taskId).every((row) => row.escalatedAt === null)).toBe(true);
     expect(approval().guidance?.stranded).toBeUndefined();
+    expect(setAsideWakes()).toEqual([]);
     await setAside(7);
     expect(h.inbox.allFor(h.taskId).every((row) => row.escalatedAt !== null)).toBe(true);
     expect(approval()).toMatchObject({
@@ -818,7 +837,6 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
       },
     });
     expect(holding()).toBe(2);
-    expect(h.ops.some((line) => line.includes("so that merge waits"))).toBe(true);
     expect(keptApprovalLine(approval())).not.toContain("until you declare its impact");
     expect(coveredNextStep(approval(), "checks")).toContain("mark 2 never reached you");
     expect(declare(1).read).toBe(false);
@@ -832,10 +850,24 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     expect(approval().guidance).toMatchObject({ latest: 3, declared: 3 });
     expect(holding()).toBe(2);
 
+    // After a restart the hold stands and the first mate's lane still tells it what recovers it.
     const restarted = new TaskService({ db: h.db, strict: true });
     expect(approval(restarted).guidance?.stranded).toHaveLength(2);
     expect(holding(restarted)).toBe(2);
+    const wakes = setAsideWakes(new InboxStore(h.db));
+    expect(wakes).toHaveLength(2);
+    expect(wakes[0]).toContain("Like this");
+    expect(wakes[1]).toContain("Keep it narrow");
+    for (const wake of wakes)
+      expect(wake).toContain("your next steer_crewmate message to this task puts them back");
     expect(h.tasks.get("t-other")?.delivery?.mergeAuthorization).toEqual(other);
+
+    // A newer line still waiting out its retry keeps its lower mark first.
+    h.crewmate.steer.mockRejectedValueOnce(new Error("The turn did not take the steer."));
+    await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "Use the short name");
+    await vi.waitFor(() => expect(steers(h, h.taskId).at(-1)).toBe("recorded-retrying"));
+    const waiting = h.inbox.allFor(h.taskId).at(-1);
+    expect(guidanceMarkOf(waiting?.facts)).toBe(4);
 
     // A stop while the first mate's message puts the rows back leaves them set aside and held.
     const putBack = h.inbox.putBack.bind(h.inbox);
@@ -847,34 +879,71 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     await expect(
       h.supervisor.steer.steerCrewmate(h.taskId, "How is it going?", "firstmate"),
     ).rejects.toThrow("The app stopped.");
-    expect(h.inbox.allFor(h.taskId).map((row) => row.escalatedAt !== null)).toEqual([true, true]);
-    expect(approval().guidance).toMatchObject({ latest: 3, stranded: [{}, {}] });
+    expect(h.inbox.allFor(h.taskId).map((row) => row.escalatedAt !== null)).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    expect(approval().guidance).toMatchObject({ latest: 4, stranded: [{}, {}] });
 
+    const steered = h.crewmate.steer.mock.calls.length;
     await h.supervisor.steer.steerCrewmate(h.taskId, "How is it going?", "firstmate");
     await tick();
     const lane = h.inbox.allFor(h.taskId);
     expect(lane.map((row) => [row.id, row.escalatedAt, guidanceMarkOf(row.facts)])).toEqual([
-      [first, null, 4],
-      [second, null, 5],
+      [first, null, 5],
+      [second, null, 6],
+      [waiting?.id, null, 4],
+      [expect.any(Number), null, undefined],
     ]);
-    expect(String(h.crewmate.steer.mock.lastCall?.[0])).not.toContain(GUIDANCE_MARK_WORDS);
+    // Mark 4 is unread, so neither the put-back rows nor the first mate's message behind them go.
+    expect(h.crewmate.steer.mock.calls.length).toBe(steered);
     expect(approval().guidance?.stranded).toBeUndefined();
-    expect(holding()).toBe(5);
+    expect(holding()).toBe(6);
+    // With mark 5 also waiting, the lowest unread mark still holds: mark 4, recorded after it.
+    if (first === undefined) throw new Error("no first row on the lane");
+    h.inbox.markDelivered([first]);
+    h.inbox.release([first]);
+    expect(h.supervisor.facts.deliverableRows(h.taskId, Date.now())).toEqual([]);
 
     await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now() + 20 * 3_600_000);
+    expect(h.crewmate.steer.mock.calls.length).toBe(steered + 1);
     const resent = String(h.crewmate.steer.mock.lastCall?.[0]);
-    expect(resent.indexOf("Like this")).toBeLessThan(resent.indexOf(`${GUIDANCE_MARK_WORDS} 4 `));
+    expect(resent).toContain(`${GUIDANCE_MARK_WORDS} 4 `);
+    expect(resent.indexOf("Like this")).toBeLessThan(resent.indexOf(`${GUIDANCE_MARK_WORDS} 5 `));
     expect(resent.indexOf("Keep it narrow")).toBeLessThan(
-      resent.indexOf(`${GUIDANCE_MARK_WORDS} 5 `),
+      resent.indexOf(`${GUIDANCE_MARK_WORDS} 6 `),
     );
-    expect(declare(4).read).toBe(true);
-    expect(holding()).toBe(5);
+    expect(resent.indexOf("Keep it narrow")).toBeLessThan(resent.indexOf("How is it going?"));
     expect(declare(5).read).toBe(true);
+    expect(holding()).toBe(6);
+    expect(declare(6).read).toBe(true);
     expect(holding()).toBeUndefined();
   });
 
-  // A new click's marks start at 1 again: a row the lane still held from the approval before it
-  // carries that approval's mark, and setting it aside holds nothing of the new one's.
+  it("sends the first mate's message behind the guidance it puts back on the lane", async () => {
+    const h = await running();
+    seedDelivery(h.tasks, h.taskId, { mergeAuthorization: standingApproval() });
+    h.crewmate.steer.mockRejectedValue(new Error("The turn did not take the steer."));
+    await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "Like this");
+    await vi.waitFor(() => expect(steers(h, h.taskId)).toEqual(["recorded-retrying"]));
+    for (let hour = 1; hour < 7; hour += 1)
+      await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now() + hour * 3_600_000);
+    expect(h.inbox.allFor(h.taskId).every((row) => row.escalatedAt !== null)).toBe(true);
+
+    h.crewmate.steer.mockReset();
+    await h.supervisor.steer.steerCrewmate(h.taskId, "How is it going?", "firstmate");
+    await tick();
+    expect(h.crewmate.steer).toHaveBeenCalledTimes(1);
+    const sent = String(h.crewmate.steer.mock.lastCall?.[0]);
+    expect(sent).toContain(`${GUIDANCE_MARK_WORDS} 2 `);
+    expect(sent.indexOf("Like this")).toBeGreaterThanOrEqual(0);
+    expect(sent.indexOf("Like this")).toBeLessThan(sent.indexOf("How is it going?"));
+  });
+
+  // An approval saved without the marks before it, as one from an older version is, numbers from 1
+  // again: a row the lane still held from the approval before carries that approval's scope, and
+  // setting it aside holds nothing of the new one's.
   it("holds a kept merge only on set-aside rows numbered under its own approval", async () => {
     const h = await running();
     seedDelivery(h.tasks, h.taskId, { mergeAuthorization: standingApproval() });

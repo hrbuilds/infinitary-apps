@@ -677,6 +677,7 @@ export class CrewSteer {
     // The host's own steer - a timed wait's end, a closed dependency, a
     // check's result - waits on a started task's lane in the backlog.
     const sentByHost = given.actor === "supervisor";
+    let recovered = false;
     const enqueue = (): number => {
       if (this.core.restarts.observing(taskId)) {
         this.core.restarts.recordRestartOutcome(
@@ -700,6 +701,7 @@ export class CrewSteer {
               ...(kept.ways ? { ways: kept.ways } : {}),
             });
             if (back) this.captainRows.add(row);
+            recovered ||= back;
             return back;
           });
         const mark = guidance ? this.core.settling.approvals.holdForGuidance(taskId) : undefined;
@@ -794,9 +796,10 @@ export class CrewSteer {
           return "queued-next-turn";
         }
         const id = enqueue();
-        if (this.core.facts.markedBehind(taskId, id)) {
-          // An older guidance mark the conversation has not taken - one waiting out a retry or
-          // still crossing - is read first: the sweep steers this after it, in order.
+        if (recovered || this.core.facts.markedBehind(taskId, id)) {
+          // An older guidance mark the conversation has not taken - one waiting out a retry, still
+          // crossing, or just put back on the lane by this message - is read first: the sweep
+          // steers this after it, in order.
           this.recordSteer(taskId, message, source, "recorded-retrying", id);
           void this.core.watch.sweepTaskLane(taskId, this.core.now());
           return "recorded-retrying";
