@@ -1,13 +1,16 @@
 /**
  * How much one delivery from a task's lane carries (`CrewFacts.deliverableRows`; docs/inbox.md):
- * the lane's selection limit and the pictures one model request takes, with the rest in the next;
- * a prompt its computer's link refuses as longer than one frame; and the first mate's
+ * the lane's selection limit, the pictures one model request takes, and for a computer that runs
+ * work the frame of its link one prompt or steer takes, its context included, with the rest in the
+ * next; a prompt its computer's link refuses as longer than one frame; and the first mate's
  * message that put set-aside rows back, which waits behind every one of them through such a
  * split, a refused steer and a second set-aside. A row its link refused for good is in
  * `crewSteer.frameRefusal.test.ts`. Each drives a public door of `CrewSteer` and
  * `CrewWatch` and reads the session's orders, the lane and the record.
  */
 
+import { CONNECTION_MAX_FRAME_BYTES } from "@shared/connection";
+import { SESSION_ORDER_ROOM } from "@shared/sessionOrders";
 import { describe, expect, it, vi } from "vitest";
 import {
   fakeCrewmate,
@@ -37,6 +40,46 @@ import { guidanceMarkOf, laneTurnText, withGuidanceMark } from "./wakes";
 
 const PIXEL =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HJ3AAAAAC0lEQVR42mNkAAIAAAoAAv/lxKUAAAAASUVORK5CYII=";
+
+/** The first mate's message `n`: its line and `chars` words, which no frame bound stops. */
+const note = (n: number, chars: number) => `Note ${n}. ${"a".repeat(chars)}`;
+const noteOf = (row: InboxRow) => /Note (\d+)\./.exec(laneTurnText([row]))?.[1];
+const noted = (h: Awaited<ReturnType<typeof running>>) =>
+  h.inbox.allFor(h.taskId).filter((row) => noteOf(row) !== undefined);
+
+/** The first mate asks a question of about 7,000 characters, which the session reads and the turn's prompts list while it is pending. */
+async function askPending(h: Awaited<ReturnType<typeof running>>) {
+  const question = Array.from(
+    { length: 105 },
+    (_, at) => `${at + 1}. Did the meter count press ${at + 1}, and which reading showed it?`,
+  ).join("\n");
+  await h.supervisor.steer.steerCrewmate(h.taskId, question, "firstmate", {
+    response: { mode: "expected" },
+  });
+  await tick();
+  const [told, , order] = h.crewmate.steer.mock.calls[0] ?? [];
+  h.crewmate.emit({ type: "input_read", textSha256: sha256(String(told)), entry: "id:u1", order });
+  await tick();
+}
+
+/**
+ * Two of the first mate's messages on the lane whose words fill one frame's room for rows, less
+ * the room an order keeps beside them and 2 KiB: 30 MiB, then the rest. `deliverableRows` counts
+ * each row's words as its order's JSON spells them.
+ */
+async function fillFrame(h: Awaited<ReturnType<typeof running>>) {
+  const first = 30 * 1024 * 1024;
+  await h.supervisor.steer.steerCrewmate(h.taskId, note(1, first), "firstmate");
+  await vi.waitFor(() => expect(noted(h)).toHaveLength(1));
+  const used = Buffer.byteLength(JSON.stringify(laneTurnText(noted(h)))) + 4;
+  const room = CONNECTION_MAX_FRAME_BYTES - SESSION_ORDER_ROOM - 2048;
+  await h.supervisor.steer.steerCrewmate(
+    h.taskId,
+    note(2, room - used - (used - first)),
+    "firstmate",
+  );
+  await vi.waitFor(() => expect(noted(h)).toHaveLength(2));
+}
 
 fakeCrewTimersEachTest();
 
@@ -81,6 +124,90 @@ describe("one delivery from a crewmate's lane", () => {
     expect(String(h.crewmate.steer.mock.calls[1]?.[0])).toContain("Line 51.");
   });
 
+  // A computer that runs work reads one frame of 64 MiB, its invoke envelope included. Three of
+  // the first mate's messages of 25 MiB of words each make an order past it, as a message of its
+  // own has no length bound; each steer and prompt the placed session sends fits a frame, and every
+  // message arrives.
+  it("sends a computer that runs work no steer or prompt longer than one frame of its link, and the rest after", async () => {
+    const h = await running({ folders: () => undefined });
+    h.tasks.placement.setDevice(h.taskId, MINI);
+    h.crewmate.steer.mockRejectedValue(new Error("The turn did not take the steer."));
+    const notes = [1, 2, 3];
+    for (const n of notes)
+      await h.supervisor.steer.steerCrewmate(h.taskId, note(n, 25 * 1024 * 1024), "firstmate");
+    await vi.waitFor(() => expect(noted(h)).toHaveLength(3));
+    expect(noted(h).reduce((sum, row) => sum + laneTurnText([row]).length, 0)).toBeGreaterThan(
+      CONNECTION_MAX_FRAME_BYTES,
+    );
+
+    const frames: Frame[] = [];
+    through(h.crewmate, framedPlaced(h.taskId, frames, { refuseSteers: 1 }));
+
+    // The sweep's steer, refused there, carries the messages that fit and leaves the rest due.
+    await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now() + 3_600_000);
+    expect(frames).toHaveLength(1);
+    expect(frames[0]?.channel).toBe("inf:session:steer");
+    expect(frames[0]?.text).toContain("Note 2.");
+    expect(frames[0]?.text).not.toContain("Note 3.");
+
+    // The turn ends; once the messages fall due, prompts carry them, each in one frame.
+    h.crewmate.finishPrompt();
+    await tick();
+    vi.setSystemTime(Date.now() + 3_600_000);
+    await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now());
+    await vi.waitFor(() => expect(frames).toHaveLength(2));
+    expect(frames[1]?.channel).toBe("inf:session:prompt");
+    expect(frames[1]?.text).not.toContain("Note 3.");
+    h.crewmate.finishPrompt();
+    await vi.waitFor(() => expect(frames).toHaveLength(3));
+    expect(frames[2]?.channel).toBe("inf:session:prompt");
+    for (const frame of frames) expect(frame.bytes).toBeLessThanOrEqual(CONNECTION_MAX_FRAME_BYTES);
+    const prompted = frames.slice(1).map((frame) => frame.text);
+    for (const n of notes)
+      expect(prompted.filter((text) => text.includes(`Note ${n}.`))).toHaveLength(1);
+  });
+
+  // A prompt also carries the turn's context after the rows chosen for it: here a first mate's
+  // question of about 7,000 characters, still pending, listed beside them. Two messages fit one
+  // frame on the lane's words alone, 2 KiB short of the room an order keeps, and pass it with that
+  // list and the invoke envelope; the second waits for the next prompt.
+  it("sends a computer that runs work no prompt longer than one frame once the turn's context is added", async () => {
+    const h = await running({ folders: () => undefined, takesResponses: () => true });
+    h.tasks.placement.setDevice(h.taskId, MINI);
+    const frames: Frame[] = [];
+    const placed = framedPlaced(h.taskId, frames);
+    through(h.crewmate, placed);
+    await askPending(h);
+    h.crewmate.steer.mockRejectedValue(new Error("The turn did not take the steer."));
+    await fillFrame(h);
+
+    h.crewmate.finishPrompt();
+    await tick();
+    vi.setSystemTime(Date.now() + 3_600_000);
+    const chosen = h.supervisor.facts.deliverableRows(h.taskId, Date.now());
+    expect(chosen.map(noteOf)).toEqual(["1", "2"]);
+    expect(placed.promptOverflow(laneTurnText(chosen), [])).toBeLessThanOrEqual(0);
+
+    const before = frames.length;
+    await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now());
+    await vi.waitFor(() => expect(frames).toHaveLength(before + 1));
+    const first = frames[before];
+    expect(first?.channel).toBe("inf:session:prompt");
+    expect(first?.text).toContain("1. Did the meter count press 1,");
+    expect(first?.text).toContain("Note 1.");
+    expect(first?.text).not.toContain("Note 2.");
+    h.crewmate.finishPrompt();
+    await vi.waitFor(() => expect(frames).toHaveLength(before + 2));
+    const prompted = frames.slice(before);
+    for (const frame of prompted) {
+      expect(frame.channel).toBe("inf:session:prompt");
+      expect(frame.bytes).toBeLessThanOrEqual(CONNECTION_MAX_FRAME_BYTES);
+    }
+    for (const n of [1, 2])
+      expect(prompted.filter((frame) => frame.text.includes(`Note ${n}.`))).toHaveLength(1);
+    expect(h.tasks.get(h.taskId)?.status).toBe("active");
+  });
+
   // The connection refuses an order longer than one frame before sending it. No model took that
   // prompt: the task stays open, and its line arrives on a later prompt.
   it("keeps a task open when its computer's link refuses a prompt as longer than one frame", async () => {
@@ -106,6 +233,57 @@ describe("one delivery from a crewmate's lane", () => {
     expect(frames[1]?.text).toContain("Count the second screen too.");
     expect(frames[1]?.images).toBe(1);
     expect(h.tasks.get(h.taskId)?.status).toBe("active");
+  });
+
+  // A task the last launch left with messages queued has no runtime at the next one: the sweep
+  // resumes it, and the first prompt the resumed conversation takes is split as any other prompt
+  // is. Here, as above, two messages fit one frame on the lane's own words, and pass it with the
+  // first mate's pending question listed beside them.
+  it("splits the first prompt a task resumed with no runtime takes once its context is added", async () => {
+    const h = await running({ folders: () => undefined, takesResponses: () => true });
+    h.tasks.placement.setDevice(h.taskId, MINI);
+    await askPending(h);
+    h.crewmate.steer.mockRejectedValue(new Error("The turn did not take the steer."));
+    await fillFrame(h);
+    await h.supervisor.disposeAll();
+
+    const boot = fakeCrewmate();
+    const frames: Frame[] = [];
+    through(boot, framedPlaced(h.taskId, frames));
+    // That computer holds its working copy, where the resume opens its conversation.
+    const factory = {
+      backend: "claude" as const,
+      controlProfile: CLAUDE_CONTROL_PROFILE,
+      open: async () => boot,
+    };
+    const fresh = reboot(
+      h,
+      vi.fn(async () => boot),
+      {
+        machines: workComputer(MINI, "Studio Mac mini", {
+          folders: () => ({ work: "/tmp/wt", sessions: "/tmp/sessions" }),
+          factories: () => ({ claude: factory, pi: { ...factory, backend: "pi" as const } }),
+          takesResponses: () => true,
+        }),
+      },
+    );
+    vi.setSystemTime(Date.now() + 3_600_000);
+    expect(fresh.facts.deliverableRows(h.taskId, Date.now()).map(noteOf)).toEqual(["1", "2"]);
+    await fresh.watch.sweepTaskLane(h.taskId, Date.now());
+    await vi.waitFor(() => expect(frames).toHaveLength(1));
+    expect(frames[0]?.channel).toBe("inf:session:prompt");
+    expect(frames[0]?.text).toContain("1. Did the meter count press 1,");
+    expect(frames[0]?.text).toContain("Note 1.");
+    expect(frames[0]?.text).not.toContain("Note 2.");
+    boot.finishPrompt();
+    await vi.waitFor(() => expect(frames).toHaveLength(2));
+    for (const frame of frames) {
+      expect(frame.channel).toBe("inf:session:prompt");
+      expect(frame.bytes).toBeLessThanOrEqual(CONNECTION_MAX_FRAME_BYTES);
+    }
+    for (const n of [1, 2])
+      expect(frames.filter((frame) => frame.text.includes(`Note ${n}.`))).toHaveLength(1);
+    await fresh.disposeAll();
   });
 
   // A line kept for the next turn reads as waiting in Activity until the session takes it. A prompt
