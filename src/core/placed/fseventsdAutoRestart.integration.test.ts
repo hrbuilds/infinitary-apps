@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { scratchDir } from "../../../tests/helpers/scratchDirs";
@@ -37,47 +37,68 @@ const healthy: Case = {
   sample: "saved",
 };
 
-/** Runs the job's real script with disposable tools that replay `c`; nothing is stopped. */
-function runJob(c: Case) {
-  const root = scratchDir("infinitary-fseventsd-job-");
-  const file = (name: string, text: string) => writeFileSync(join(root, name), text);
+let standIns: Record<"pgrep" | "ps" | "top" | "sample" | "signal" | "date", string> | undefined;
+
+/**
+ * Disposable tools that replay the case in `$JOB_CASE`. They are written once
+ * per file: macOS checks each newly written program the first time it runs,
+ * about 100 ms apiece, which fresh tools per case would pay every time.
+ */
+function tools() {
+  if (standIns) return standIns;
+  const root = scratchDir("infinitary-fseventsd-tools-");
   const program = (name: string, body: string) => {
     const path = join(root, name);
     writeFileSync(path, `#!/bin/sh\n${body}\n`, { mode: 0o700 });
     return path;
   };
+  const after = (name: string) =>
+    `if [ -e "$JOB_CASE/sampled" ]; then cat "$JOB_CASE/${name}-after"; else cat "$JOB_CASE/${name}"; fi`;
+  standIns = {
+    pgrep: program("pgrep", 'cat "$JOB_CASE/pids"'),
+    ps: program("ps", after("rows")),
+    top: program(
+      "top",
+      `s=$(${after("size")}); printf 'PID COMMAND MEM\\n%s fseventsd %s\\n' "$4" "$s"`,
+    ),
+    sample: program(
+      "sample",
+      [
+        'kind=$(cat "$JOB_CASE/sample")',
+        '[ "$kind" != fails ] || exit 1',
+        ': > "$JOB_CASE/sampled"',
+        `if [ "$kind" = saved ]; then printf 'Process: fseventsd [%s]\\n' "$1" > "$5"; else : > "$5"; fi`,
+      ].join("\n"),
+    ),
+    signal: program("signal", `printf '%s %s\\n' "$1" "$2" >> "$JOB_CASE/signals"`),
+    date: program("date", `printf '%s\\n' ${NOW}`),
+  };
+  return standIns;
+}
+
+/** Runs the job's real script with disposable tools that replay `c`; nothing is stopped. */
+function runJob(c: Case, beforeRun?: (log: string) => void) {
+  const root = scratchDir("infinitary-fseventsd-job-");
+  const file = (name: string, text: string) => writeFileSync(join(root, name), text);
+  file("pids", `${c.pids}\n`);
   file("rows", `${c.rows[0]}\n`);
   file("rows-after", `${c.rows[1]}\n`);
   file("size", c.sizes[0]);
   file("size-after", c.sizes[1]);
+  file("sample", c.sample);
   const log = join(root, "job.log");
   if (c.last !== undefined) file("job.log", `${c.last}\n`);
-  const sampled = join(root, "sampled");
-  const sample =
-    c.sample === "fails"
-      ? "exit 1"
-      : `: > ${sampled}; ${c.sample === "saved" ? `printf 'Process: fseventsd [%s]\\n' "$1" > "$5"` : ': > "$5"'}`;
+  beforeRun?.(log);
   const script = fseventsdJobScript({
     ...jobTools,
-    pgrep: program("pgrep", `printf '%s\\n' '${c.pids.replaceAll("\n", "' '")}'`),
-    ps: program(
-      "ps",
-      `if [ -e ${sampled} ]; then cat ${root}/rows-after; else cat ${root}/rows; fi`,
-    ),
-    top: program(
-      "top",
-      `if [ -e ${sampled} ]; then s=$(cat ${root}/size-after); else s=$(cat ${root}/size); fi; printf 'PID COMMAND MEM\\n%s fseventsd %s\\n' "$4" "$s"`,
-    ),
-    sample: program("sample", sample),
-    signal: program("signal", `printf '%s %s\\n' "$1" "$2" >> ${root}/signals`),
-    date: program("date", `printf '%s\\n' ${NOW}`),
+    ...tools(),
     log,
     sampleDirectory: join(root, "diagnostic.XXXXXXXX"),
   });
   const path = join(root, "job.sh");
   writeFileSync(path, script);
   try {
-    execFileSync("/bin/sh", [path], { env: hostEnv(), stdio: "pipe" });
+    execFileSync("/bin/sh", [path], { env: hostEnv({ JOB_CASE: root }), stdio: "pipe" });
   } catch {
     // The job's exit status is launchd's business; the trace below is what it did.
   }
@@ -136,12 +157,10 @@ describe.skipIf(process.platform === "win32")("the automatic restart job", () =>
   });
 
   it("refuses to write through a link in place of its log", () => {
-    const root = scratchDir("infinitary-fseventsd-link-");
-    const target = join(root, "target");
+    const target = join(scratchDir("infinitary-fseventsd-link-"), "target");
     writeFileSync(target, "kept\n");
-    const script = fseventsdJobScript({ ...jobTools, log: join(root, "job.log") });
-    execFileSync("/bin/ln", ["-s", target, join(root, "job.log")]);
-    expect(() => execFileSync("/bin/sh", ["-c", script], { stdio: "pipe" })).toThrow();
+    const run = runJob(healthy, (log) => symlinkSync(target, log));
+    expect(run.signals).toBe("");
     expect(readFileSync(target, "utf8")).toBe("kept\n");
   });
 
@@ -214,7 +233,7 @@ describe.skipIf(process.platform === "win32")("the automatic restart job", () =>
     // The seed must keep reaching both paths, or the loop checks only the job's early exits.
     expect(reachedPaths.sampled).toBeGreaterThanOrEqual(10);
     expect(reachedPaths.signalled).toBeGreaterThanOrEqual(5);
-  }, 30_000);
+  }, 10_000);
 });
 
 function sizeBytes(size: string): number {
