@@ -1450,6 +1450,16 @@
 "followOnXTail" = " para ver as novidades entre as versões.";
 "fseventsdAfter" = "O uso de memória do serviço de alterações de arquivos passou de %2$@ para %1$@. O Infinitary reabrirá as sessões afetadas do Claude Code no próximo turno.";
 "fseventsdAsking" = "Autorize o reinício na janela do macOS neste Mac.";
+"fseventsdAutoAfter" = "O serviço ocupava %2$@, então este Mac o reiniciou sozinho depois de salvar uma amostra de diagnóstico. A nova cópia usa %1$@. O Infinitary reabrirá as sessões afetadas do Claude Code no próximo turno.";
+"fseventsdAutoBefore" = "O serviço ocupava %1$@, então este Mac o reiniciou sozinho depois de salvar uma amostra de diagnóstico. O Infinitary reabrirá as sessões afetadas do Claude Code no próximo turno.";
+"fseventsdAutoRecovered" = "%2$@ recuperados automaticamente em %1$@";
+"fseventsdAutoReplaced" = "O serviço de alterações de arquivos reiniciou automaticamente em %1$@";
+"fseventsdAutomaticHeading" = "Manter sob controle daqui em diante";
+"fseventsdAutomaticOff" = "Para desativar o reinício automático, execute esta linha no Terminal em %1$@. Ela pede a senha de administrador.";
+"fseventsdAutomaticOffTitle" = "Desativar o reinício automático";
+"fseventsdAutomaticOffer" = "Com “Reiniciar e manter sob controle”, %1$@ verifica o serviço a cada 5 minutos e o reinicia sempre que passar de %2$@, no máximo uma vez por dia, salvando uma amostra antes. Você aprova uma única vez, no mesmo aviso do macOS, e eu aviso você toda vez que acontecer.";
+"fseventsdAutomaticOn" = "O reinício automático está ativado em %1$@: acima de %2$@, ele reinicia o serviço sozinho, no máximo uma vez por dia.";
+"fseventsdAutomaticThere" = "O aviso de administrador só aparece em %1$@. Escolha “Reiniciar e manter sob controle” no Infinitary nesse Mac.";
 "fseventsdCancelled" = "Você cancelou o reinício.";
 "fseventsdChecking" = "Pedi ao macOS para reiniciar o serviço. Vou verificar quanta memória a nova instância usa.";
 "fseventsdCompressed" = "%1$@ compactados";
@@ -1462,6 +1472,7 @@
 "fseventsdRecovered" = "%2$@ recuperados em %1$@";
 "fseventsdReplaced" = "O serviço de alterações de arquivos reiniciou em %1$@";
 "fseventsdRestart" = "Reiniciar o serviço de alterações de arquivos";
+"fseventsdRestartAutomatic" = "Reiniciar e manter sob controle";
 "fseventsdSizeGB" = "%1$@ GB";
 "fseventsdSizeMB" = "%1$@ MB";
 "fseventsdSwap" = "%1$@ de memória de troca em uso";

@@ -24,7 +24,7 @@ import {
 import { readyPresentation } from "@shared/changePresentation";
 import { isFeedbackRequest } from "@shared/feedback";
 import { choiceWords } from "@shared/holds";
-import { FSEVENTSD_RESTART_OP } from "@shared/hostOps";
+import { FSEVENTSD_AUTO_RESTART_OP, FSEVENTSD_RESTART_OP } from "@shared/hostOps";
 import * as m from "@shared/i18n/messages.generated";
 import { notAllowedAsks } from "@shared/integrations";
 import type { InvokeRequest } from "@shared/ipc";
@@ -459,10 +459,13 @@ export class CardActions {
       !(chosen.effect.section === "secrets" && askingViewLists(SECRETS_FROM_A_VIEW))
     )
       throw new Error(m.viewFromHomeOnlyThere());
-    if (chosen.effect?.kind === "host" && chosen.effect.op === FSEVENTSD_RESTART_OP) {
+    if (
+      chosen.effect?.kind === "host" &&
+      (chosen.effect.op === FSEVENTSD_RESTART_OP || chosen.effect.op === FSEVENTSD_AUTO_RESTART_OP)
+    ) {
       if (source !== "chrome" || card.author !== "host" || chosen.effect.arg !== card.id)
         throw new CardChoiceUnavailableError("undeclared");
-      this.core.hostOps.checkFseventsd(card.id);
+      this.core.hostOps.checkFseventsd(card.id, chosen.effect.op === FSEVENTSD_AUTO_RESTART_OP);
     }
     // A frame value belongs only to a frame reply, never a host effect; a
     // footer click's value is only ever its answers.

@@ -654,3 +654,66 @@ describe("plan steps compatibility", () => {
     }
   });
 });
+
+// `fseventsd-auto-restart.md`: an older view decodes a card's host op strictly, so it gets the
+// restart card without the automatic restart's action, and still has the plain restart.
+describe("automatic fseventsd restart compatibility", () => {
+  const card = cardSchema.parse({
+    id: "file-events:work-mac:4487:1795636800000",
+    author: "host",
+    priority: 30,
+    title: "I found a memory problem on Work Mac",
+    meta: "Infinitary",
+    body: "<p>75 GB</p>",
+    actions: [
+      {
+        id: "restart",
+        label: "Restart file change service",
+        default: true,
+        effect: {
+          kind: "host",
+          op: "restart-fseventsd",
+          arg: "file-events:work-mac:4487:1795636800000",
+        },
+      },
+      {
+        id: "restart-automatic",
+        label: "Restart and keep it in check",
+        effect: {
+          kind: "host",
+          op: "restart-fseventsd-automatic",
+          arg: "file-events:work-mac:4487:1795636800000",
+        },
+      },
+      { id: "later", label: "Not now" },
+    ],
+    status: "ready",
+    createdAt: 1,
+  });
+  const reads = {
+    updates: true,
+    ended: true,
+    annotations: true,
+    files: true,
+    fileOrigins: true,
+    through: true,
+    skipped: true,
+    places: true,
+    liveReads: true,
+    answeredByCrewmate: true,
+    sent: true,
+    planSteps: true,
+  };
+  const actions = (fseventsd: boolean, fseventsdAutomatic: boolean) =>
+    (
+      legacyCardSnapshot([card], { ...reads, fseventsd, fseventsdAutomatic }) as {
+        actions: { id: string }[];
+      }[]
+    )[0]?.actions.map((action) => action.id);
+
+  it("keeps each restart action only for a view that reads it", () => {
+    expect(actions(true, true)).toEqual(["restart", "restart-automatic", "later"]);
+    expect(actions(true, false)).toEqual(["restart", "later"]);
+    expect(actions(false, false)).toEqual(["later"]);
+  });
+});

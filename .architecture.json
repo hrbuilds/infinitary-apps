@@ -200,7 +200,7 @@
     {
       "from": "core",
       "to": "the system",
-      "why": "reads the Mac file change service and requests its authorized restart"
+      "why": "reads the Mac file change service, requests its authorized restart and installs its opt-in automatic restart"
     },
     {
       "from": "core",

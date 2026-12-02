@@ -1450,6 +1450,16 @@
 "followOnXTail" = " für Neuigkeiten zwischen den Releases.";
 "fseventsdAfter" = "Der Speicherbedarf des Dateiänderungsdienstes sank von %2$@ auf %1$@. Infinitary öffnet die betroffenen Claude-Code-Sitzungen bei der nächsten Anfrage erneut.";
 "fseventsdAsking" = "Bestätige den Neustart im macOS-Dialog auf diesem Mac.";
+"fseventsdAutoAfter" = "Der Dienst belegte %2$@, daher hat dieser Mac ihn nach dem Sichern einer Diagnoseprobe selbst neu gestartet. Die neue Instanz belegt %1$@. Infinitary öffnet die betroffenen Claude-Code-Sitzungen bei der nächsten Anfrage erneut.";
+"fseventsdAutoBefore" = "Der Dienst belegte %1$@, daher hat dieser Mac ihn nach dem Sichern einer Diagnoseprobe selbst neu gestartet. Infinitary öffnet die betroffenen Claude-Code-Sitzungen bei der nächsten Anfrage erneut.";
+"fseventsdAutoRecovered" = "%2$@ automatisch freigegeben auf %1$@";
+"fseventsdAutoReplaced" = "Der Dateiänderungsdienst wurde auf %1$@ automatisch neu gestartet";
+"fseventsdAutomaticHeading" = "Ab jetzt im Blick behalten";
+"fseventsdAutomaticOff" = "Um den automatischen Neustart auszuschalten, führe diese Zeile im Terminal auf %1$@ aus. Sie fragt nach dem Administratorpasswort.";
+"fseventsdAutomaticOffTitle" = "Automatischen Neustart ausschalten";
+"fseventsdAutomaticOffer" = "Mit „Neu starten und im Blick behalten“ prüft %1$@ den Dienst alle 5 Minuten und startet ihn neu, sobald er %2$@ überschreitet, höchstens einmal am Tag und nach dem Sichern einer Probe. Du bestätigst das einmal im selben macOS-Dialog, und ich sage dir jedes Mal Bescheid.";
+"fseventsdAutomaticOn" = "Der automatische Neustart ist auf %1$@ eingeschaltet: Über %2$@ startet er den Dienst selbst neu, höchstens einmal am Tag.";
+"fseventsdAutomaticThere" = "Der Administratordialog erscheint nur auf %1$@. Wähle „Neu starten und im Blick behalten“ in Infinitary auf diesem Mac.";
 "fseventsdCancelled" = "Du hast den Neustart abgebrochen.";
 "fseventsdChecking" = "Ich habe macOS um den Neustart des Dienstes gebeten und prüfe den Speicherbedarf der neuen Instanz.";
 "fseventsdCompressed" = "%1$@ komprimiert";
@@ -1462,6 +1472,7 @@
 "fseventsdRecovered" = "%2$@ auf %1$@ freigegeben";
 "fseventsdReplaced" = "Der Dateiänderungsdienst wurde auf %1$@ neu gestartet";
 "fseventsdRestart" = "Dateiänderungsdienst neu starten";
+"fseventsdRestartAutomatic" = "Neu starten und im Blick behalten";
 "fseventsdSizeGB" = "%1$@ GB";
 "fseventsdSizeMB" = "%1$@ MB";
 "fseventsdSwap" = "%1$@ Auslagerungsspeicher belegt";

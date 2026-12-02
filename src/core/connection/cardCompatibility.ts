@@ -5,7 +5,7 @@ import { type CardNote, markNumbers, noteText, noteTexts } from "@shared/cardNot
 import { CHOICE_ATTACHMENTS } from "@shared/choiceCarried";
 import type { Spelling } from "@shared/codeNames";
 import { type DecisionsView, decisionsViewBeforeProviders } from "@shared/decisions";
-import { FSEVENTSD_RESTART_OP } from "@shared/hostOps";
+import { FSEVENTSD_AUTO_RESTART_OP, FSEVENTSD_RESTART_OP } from "@shared/hostOps";
 import { withoutPlanStepsPanel } from "@shared/planStepsInBody";
 import { secretKeepFields } from "@shared/secrets";
 import { contractChange, listsChange } from "./contractChanges";
@@ -327,10 +327,16 @@ function without(appearance: unknown, unread: readonly string[]): unknown {
 }
 
 export const FSEVENTSD_RESOURCE_READING = contractChange("fseventsd-resource-reading");
+export const FSEVENTSD_AUTO_RESTART = contractChange("fseventsd-auto-restart");
 
-function withoutFseventsdAction<T>(actions: T): T {
+function withoutFseventsdAction<T>(actions: T, ops: readonly string[]): T {
   if (!Array.isArray(actions)) return actions;
-  return actions.filter((action) => action?.effect?.op !== FSEVENTSD_RESTART_OP) as T;
+  return actions.filter((action) => !ops.includes(action?.effect?.op)) as T;
+}
+
+function unreadFseventsdOps(reads: CardReads): string[] {
+  if (!reads.fseventsd) return [FSEVENTSD_RESTART_OP, FSEVENTSD_AUTO_RESTART_OP];
+  return reads.fseventsdAutomatic ? [] : [FSEVENTSD_AUTO_RESTART_OP];
 }
 
 /** Which added card fields a view's card decoder reads. */
@@ -356,6 +362,8 @@ export type CardReads = {
   /** Whether the view leaves out its own steps lead for a body holding the host's (`PLAN_STEPS_IN_BODY`). */
   planSteps?: boolean;
   fseventsd?: boolean;
+  /** Whether the view reads the automatic restart's op (`fseventsd-auto-restart.md`). */
+  fseventsdAutomatic?: boolean;
 };
 
 /**
@@ -380,7 +388,7 @@ export function legacyCardSnapshot(value: unknown, reads: CardReads): unknown {
       ...(!reads.planSteps && typeof card.body === "string"
         ? { body: withoutPlanStepsPanel(card.body) }
         : {}),
-      actions: reads.fseventsd ? actions : withoutFseventsdAction(actions),
+      actions: withoutFseventsdAction(actions, unreadFseventsdOps(reads)),
       ...(reads.updates ? { currentUpdateId, currentUpdateSeen } : {}),
       ...(reads.ended ? { ended } : {}),
       ...(reads.files && files
@@ -412,7 +420,8 @@ function readsEveryCardField(reads: CardReads): boolean {
     reads.liveReads &&
     reads.answeredByCrewmate &&
     reads.planSteps === true &&
-    reads.fseventsd === true
+    reads.fseventsd === true &&
+    reads.fseventsdAutomatic === true
   );
 }
 

@@ -37,16 +37,38 @@ export const resourceMemorySchema = z.object({
 export type ResourceMemory = z.infer<typeof resourceMemorySchema>;
 
 export const FSEVENTSD_NOTICE_BYTES = 1024 ** 3;
+/** The opt-in root job's fixed limit (INF-8106's plan, part fseventsd-auto-restart). */
+export const FSEVENTSD_AUTO_RESTART_BYTES = 2 * 1024 ** 3;
+const pidSchema = z
+  .number()
+  .int()
+  .min(2)
+  .max(2 ** 31 - 1);
+/**
+ * The Mac's opt-in automatic restart as an unprivileged reader sees it: `on`
+ * only while the root-owned job is installed exactly as this build writes it,
+ * and the last line of its root-owned log. Absent from a computer that
+ * cannot turn it on.
+ */
+export const fseventsdAutomaticSchema = z.object({
+  on: z.boolean(),
+  last: z
+    .object({
+      at: z.number().int().positive().max(8.64e15),
+      result: z.enum(["restarted", "failed"]),
+      pid: pidSchema,
+      footprintBytes: bytes,
+    })
+    .optional(),
+});
+export type FseventsdAutomatic = z.infer<typeof fseventsdAutomaticSchema>;
 export const fseventsdReadingSchema = z.object({
-  pid: z
-    .number()
-    .int()
-    .min(2)
-    .max(2 ** 31 - 1),
+  pid: pidSchema,
   started: z.number().int().positive().max(8.64e15),
   footprintBytes: bytes,
   compressedBytes: bytes,
   cpuPercent: z.number().nonnegative(),
+  automatic: fseventsdAutomaticSchema.optional(),
 });
 export type FseventsdReading = z.infer<typeof fseventsdReadingSchema>;
 export const FSEVENTSD_RESTART_ORDER = "inf:computer:fseventsd-restart";
@@ -162,7 +184,14 @@ export const resourceOrders = {
   },
   [FSEVENTSD_RESTART_ORDER]: {
     effect: "change",
-    request: z.tuple([fseventsdReadingSchema.pick({ pid: true, started: true })]),
+    // The second item turns the automatic restart on in the same administrator prompt.
+    request: z.union([
+      z.tuple([fseventsdReadingSchema.pick({ pid: true, started: true })]),
+      z.tuple([
+        fseventsdReadingSchema.pick({ pid: true, started: true }),
+        z.object({ automatic: z.literal(true) }),
+      ]),
+    ]),
     response: fseventsdRestartResultSchema,
   },
   [RESOURCE_ORDER]: {

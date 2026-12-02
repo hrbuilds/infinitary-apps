@@ -227,6 +227,15 @@ export class SettingsStore {
     else this.set(key, incident);
   }
 
+  fseventsdAutoNoted(deviceId: string | null): number | undefined {
+    const value = this.get(`file-events:auto-noted:${deviceId ?? "home"}`);
+    return typeof value === "number" ? value : undefined;
+  }
+
+  setFseventsdAutoNoted(deviceId: string | null, at: number): void {
+    this.set(`file-events:auto-noted:${deviceId ?? "home"}`, at);
+  }
+
   getRoutingSettings(): RoutingSettings {
     return this.projected("routing", () => {
       const parsed = routingSettingsSchema.safeParse(this.get("routing"));

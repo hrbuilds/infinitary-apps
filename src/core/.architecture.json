@@ -1075,7 +1075,7 @@
     {
       "from": "placed",
       "to": "the system",
-      "why": "reads file change service footprint and asks macOS to authorize a sampled restart"
+      "why": "reads file change service footprint, asks macOS to authorize a sampled restart, and installs and reads the opt-in root job that restarts it"
     },
     {
       "from": "placed",
@@ -2032,7 +2032,14 @@
     {
       "name": "Mac file change service restart offer",
       "in": "placed",
-      "states": ["offered", "administrator prompt", "checking", "unconfirmed", "recovered"],
+      "states": [
+        "offered",
+        "administrator prompt",
+        "checking",
+        "unconfirmed",
+        "recovered",
+        "answered automatically"
+      ],
       "moves": [
         {
           "from": "offered",
@@ -2087,6 +2094,12 @@
           "to": "recovered",
           "why": "a replacement is measured later",
           "by": "placed"
+        },
+        {
+          "from": "offered",
+          "to": "answered automatically",
+          "why": "the Mac's opt-in root job restarted the copy first, and its own note replaces the card",
+          "by": "the system"
         }
       ]
     },

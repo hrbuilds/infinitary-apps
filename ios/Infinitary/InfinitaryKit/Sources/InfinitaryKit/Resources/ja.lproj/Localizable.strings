@@ -1450,6 +1450,16 @@
 "followOnXTail" = " をフォローしてください。";
 "fseventsdAfter" = "ファイル変更サービスのメモリ使用量は %2$@ から %1$@ になりました。Infinitary は影響を受けた Claude Code セッションを次のターンで開き直します。";
 "fseventsdAsking" = "この Mac に表示される macOS の確認画面で再起動を承認してください。";
+"fseventsdAutoAfter" = "サービスが %2$@ を使用していたため、この Mac が診断サンプルを保存してから自動で再起動しました。新しいプロセスの使用量は %1$@ です。Infinitary は影響を受けた Claude Code セッションを次のターンで開き直します。";
+"fseventsdAutoBefore" = "サービスが %1$@ を使用していたため、この Mac が診断サンプルを保存してから自動で再起動しました。Infinitary は影響を受けた Claude Code セッションを次のターンで開き直します。";
+"fseventsdAutoRecovered" = "%1$@ で %2$@ を自動で回収しました";
+"fseventsdAutoReplaced" = "%1$@ のファイル変更サービスが自動で再起動しました";
+"fseventsdAutomaticHeading" = "これからは自動で見守る";
+"fseventsdAutomaticOff" = "自動再起動をオフにするには、%1$@ のターミナルでこの行を実行してください。管理者パスワードを求められます。";
+"fseventsdAutomaticOffTitle" = "自動再起動をオフにする";
+"fseventsdAutomaticOffer" = "「再起動して自動で見守る」を選ぶと、%1$@ が 5 分ごとにサービスを確認し、%2$@ を超えたら先にサンプルを保存してから再起動します（1 日に 1 回まで）。承認は同じ macOS の確認画面で 1 回だけで、再起動するたびにお知らせします。";
+"fseventsdAutomaticOn" = "%1$@ では自動再起動がオンです。%2$@ を超えると、1 日に 1 回までサービスを自動で再起動します。";
+"fseventsdAutomaticThere" = "管理者の確認画面は %1$@ にのみ表示されます。その Mac の Infinitary で「再起動して自動で見守る」を押してください。";
 "fseventsdCancelled" = "再起動はキャンセルされました。";
 "fseventsdChecking" = "macOS にサービスの再起動を要求しました。新しいプロセスのメモリ使用量を確認します。";
 "fseventsdCompressed" = "圧縮済み %1$@";
@@ -1462,6 +1472,7 @@
 "fseventsdRecovered" = "%1$@ で %2$@ を解放しました";
 "fseventsdReplaced" = "%1$@ のファイル変更サービスが再起動しました";
 "fseventsdRestart" = "ファイル変更サービスを再起動";
+"fseventsdRestartAutomatic" = "再起動して自動で見守る";
 "fseventsdSizeGB" = "%1$@ GB";
 "fseventsdSizeMB" = "%1$@ MB";
 "fseventsdSwap" = "スワップ使用量 %1$@";

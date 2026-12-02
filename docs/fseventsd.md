@@ -24,4 +24,25 @@ Do not assume this difference is the change in free RAM or swap.
 Restarting does not change your file contents, but applications watching files can miss changes, lose a watch or rescan files.
 Infinitary reopens its own long-running Claude Code attachments on their next turn once it observes a new copy, without interrupting the current turn.
 It does not reopen other applications’ watches.
-Infinitary does not restart the service automatically.
+
+## Automatic restart
+
+Automatic restart is off until the person turns it on for one Mac, and it stays per Mac (INF-8106's plan, part fseventsd-auto-restart).
+The restart card offers Restart and keep it in check beside Restart on a Mac whose reading says the job is off; a computer built before it, whose reading carries no automatic field, is offered only Restart.
+That button restarts the service and turns the job on in the same macOS administrator prompt, so it works only on that Mac's own screen; from another computer the card says to press it there.
+It is the only place to turn the job on, and the one administrator line the card shows turns it off: `sudo /bin/sh -c '/bin/launchctl bootout system/com.getinfinitary.infinitary.fseventsd-restart; /bin/rm -f /Library/LaunchDaemons/com.getinfinitary.infinitary.fseventsd-restart.plist /Library/PrivilegedHelperTools/com.getinfinitary.infinitary.fseventsd-restart'`.
+Turning it on adds a system job by the person's choice, where starting Infinitary at boot on a Mac deliberately needs no administrator (`docs/run.md`, "Starting at boot").
+
+The job is fixed text this build writes whole (`src/core/placed/fseventsdAutoRestart.ts`): the script in `/Library/PrivilegedHelperTools`, its launchd definition in `/Library/LaunchDaemons` and its log in `/Library/Logs`, each owned by root and writable by nobody else, in folders only root can write.
+It takes no argument, setting or file Infinitary or the account could change, so nothing the app sends reaches what root runs.
+Every five minutes launchd runs it; one label serves every build on the Mac.
+Each run reads the system's own fseventsd (parent launchd, owner root, its system path) and its footprint as `top` reports it.
+Past 2 GB, and at least a day after the last attempt its log names, it saves a ten-second sample in a private folder under `/private/var/tmp`, rereads the same copy and its footprint, stops it for launchd to start a fresh copy, and appends one line: the time, `restarted`, the process number and the footprint.
+A sample that fails leaves the service running and appends a `failed` line, so the next attempt waits a day.
+A link in place of the log stops the run before it writes.
+
+Every Mac's reading says, without administrator access, whether the job is on (its script and launchd definition match this build's text and belong to root) and the log's last line.
+A restarted line Infinitary has not seen raises one note naming the Mac, what the old copy held and, once read, what the new copy uses, with the line that turns the job off.
+A line already a day old the first time it is read is history and raises nothing.
+A restart card the job answered first is withdrawn in place of a second story.
+The new copy reopens Infinitary's own Claude Code attachments as any restart does.

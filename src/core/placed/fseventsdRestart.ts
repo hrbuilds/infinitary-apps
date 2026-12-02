@@ -7,17 +7,15 @@ import {
 } from "@shared/resources";
 import { hostEnv } from "../hostEnv";
 import { hostPlatform } from "../platform";
+import { autoRestartInstall, withAutomaticRestart } from "./fseventsdAutoRestart";
 import { FSEVENTSD_PATH, fseventsdFixture, readFseventsd } from "./fseventsdReading";
+import { footprintOver, quote } from "./fseventsdShell";
 
 const exec = promisify(execFile);
 // i18n-exempt: AppleScript calls the system-owned prompt.
 const OS_AUTHORIZATION = `on run argv
   do shell script (item 1 of argv) with administrator privileges
 end run`;
-
-function quote(value: string): string {
-  return `'${value.replaceAll("'", "'\\''")}'`;
-}
 
 export function sameFseventsd(
   a: Pick<FseventsdReading, "pid" | "started">,
@@ -64,7 +62,7 @@ export function fseventsdRestartCommand(
   const script = [
     "export LC_ALL=C TZ=UTC",
     `check() { [ "$(${quote(tools.ps)} -ww -p ${pid} -o lstart=,ppid=,uid=,comm= | /usr/bin/awk '{$1=$1; print}')" = ${quote(stamp)} ]; }`,
-    `footprint() { ${quote(tools.top)} -l 1 -pid ${pid} -stats pid,command,mem | /usr/bin/awk -v pid=${pid} '$1 == pid && $2 == "fseventsd" && $3 ~ /^[0-9]+([.][0-9]+)?[BKMGT][+-]?$/ { unit = $3; sub(/[+-]$/, "", unit); unit = substr(unit, length(unit)); bytes = ($3 + 0) * (1024 ^ (index("BKMGT", unit) - 1)); count++ } END { if (count == 1 && bytes > ${FSEVENTSD_NOTICE_BYTES}) printf "%.0f", bytes; else exit 1 }'; }`,
+    footprintOver(tools.top, String(pid), FSEVENTSD_NOTICE_BYTES),
     `check && footprint >/dev/null || { ${changed}; }`,
     "umask 077",
     `dir=$(/usr/bin/mktemp -d ${quote(tools.sampleDirectory)}) || { ${failed}; }`,
@@ -84,6 +82,7 @@ export async function requestFseventsdRestart(
   expected: Pick<FseventsdReading, "pid" | "started">,
   fixture?: string,
   fixturePrompt = false,
+  automatic = false,
 ): Promise<FseventsdRestartResult> {
   if (hostPlatform() !== "darwin") return "failed";
   const current = await (fixture ? fseventsdFixture(fixture)() : readFseventsd());
@@ -100,9 +99,11 @@ export async function requestFseventsdRestart(
       fixture && !fixturePrompt
         ? OS_AUTHORIZATION.replace(" with administrator privileges", "")
         : OS_AUTHORIZATION;
-    const command = fixture
+    const restart = fixture
       ? `/usr/bin/printf %s ${current.footprintBytes}`
       : fseventsdRestartCommand(current, macRestartTools, true);
+    const command =
+      automatic && !fixture ? withAutomaticRestart(restart, autoRestartInstall()) : restart;
     const { stdout } = await exec("/usr/bin/osascript", ["-e", script, command], {
       env: hostEnv(),
       maxBuffer: 32_768,

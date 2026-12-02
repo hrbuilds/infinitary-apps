@@ -1515,6 +1515,16 @@ public enum PhoneMessages {
     public static func `followOnXTail`() -> String { PhoneWords.format("followOnXTail", []) }
     public static func `fseventsdAfter`(`after`: String, `before`: String) -> String { PhoneWords.format("fseventsdAfter", [`after`, `before`]) }
     public static func `fseventsdAsking`() -> String { PhoneWords.format("fseventsdAsking", []) }
+    public static func `fseventsdAutoAfter`(`after`: String, `before`: String) -> String { PhoneWords.format("fseventsdAutoAfter", [`after`, `before`]) }
+    public static func `fseventsdAutoBefore`(`before`: String) -> String { PhoneWords.format("fseventsdAutoBefore", [`before`]) }
+    public static func `fseventsdAutoRecovered`(`computer`: String, `size`: String) -> String { PhoneWords.format("fseventsdAutoRecovered", [`computer`, `size`]) }
+    public static func `fseventsdAutoReplaced`(`computer`: String) -> String { PhoneWords.format("fseventsdAutoReplaced", [`computer`]) }
+    public static func `fseventsdAutomaticHeading`() -> String { PhoneWords.format("fseventsdAutomaticHeading", []) }
+    public static func `fseventsdAutomaticOff`(`computer`: String) -> String { PhoneWords.format("fseventsdAutomaticOff", [`computer`]) }
+    public static func `fseventsdAutomaticOffTitle`() -> String { PhoneWords.format("fseventsdAutomaticOffTitle", []) }
+    public static func `fseventsdAutomaticOffer`(`computer`: String, `size`: String) -> String { PhoneWords.format("fseventsdAutomaticOffer", [`computer`, `size`]) }
+    public static func `fseventsdAutomaticOn`(`computer`: String, `size`: String) -> String { PhoneWords.format("fseventsdAutomaticOn", [`computer`, `size`]) }
+    public static func `fseventsdAutomaticThere`(`computer`: String) -> String { PhoneWords.format("fseventsdAutomaticThere", [`computer`]) }
     public static func `fseventsdCancelled`() -> String { PhoneWords.format("fseventsdCancelled", []) }
     public static func `fseventsdChecking`() -> String { PhoneWords.format("fseventsdChecking", []) }
     public static func `fseventsdCompressed`(`size`: String) -> String { PhoneWords.format("fseventsdCompressed", [`size`]) }
@@ -1527,6 +1537,7 @@ public enum PhoneMessages {
     public static func `fseventsdRecovered`(`computer`: String, `size`: String) -> String { PhoneWords.format("fseventsdRecovered", [`computer`, `size`]) }
     public static func `fseventsdReplaced`(`computer`: String) -> String { PhoneWords.format("fseventsdReplaced", [`computer`]) }
     public static func `fseventsdRestart`() -> String { PhoneWords.format("fseventsdRestart", []) }
+    public static func `fseventsdRestartAutomatic`() -> String { PhoneWords.format("fseventsdRestartAutomatic", []) }
     public static func `fseventsdSizeGB`(`size`: String) -> String { PhoneWords.format("fseventsdSizeGB", [`size`]) }
     public static func `fseventsdSizeMB`(`size`: String) -> String { PhoneWords.format("fseventsdSizeMB", [`size`]) }
     public static func `fseventsdSwap`(`size`: String) -> String { PhoneWords.format("fseventsdSwap", [`size`]) }
@@ -6978,6 +6989,16 @@ extension PhoneWords {
         "followOnXTail": [],
         "fseventsdAfter": ["after", "before"],
         "fseventsdAsking": [],
+        "fseventsdAutoAfter": ["after", "before"],
+        "fseventsdAutoBefore": ["before"],
+        "fseventsdAutoRecovered": ["computer", "size"],
+        "fseventsdAutoReplaced": ["computer"],
+        "fseventsdAutomaticHeading": [],
+        "fseventsdAutomaticOff": ["computer"],
+        "fseventsdAutomaticOffTitle": [],
+        "fseventsdAutomaticOffer": ["computer", "size"],
+        "fseventsdAutomaticOn": ["computer", "size"],
+        "fseventsdAutomaticThere": ["computer"],
         "fseventsdCancelled": [],
         "fseventsdChecking": [],
         "fseventsdCompressed": ["size"],
@@ -6990,6 +7011,7 @@ extension PhoneWords {
         "fseventsdRecovered": ["computer", "size"],
         "fseventsdReplaced": ["computer"],
         "fseventsdRestart": [],
+        "fseventsdRestartAutomatic": [],
         "fseventsdSizeGB": ["size"],
         "fseventsdSizeMB": ["size"],
         "fseventsdSwap": ["size"],

@@ -1356,6 +1356,8 @@ export async function createServices(
     chosen: (id) => supervisor.cards.chosenAction(id),
     pending: (id) => settings.fseventsdRestartPending(id),
     keepPending: (id, incident) => settings.setFseventsdRestartPending(id, incident),
+    autoNoted: (id) => settings.fseventsdAutoNoted(id),
+    keepAutoNoted: (id, at) => settings.setFseventsdAutoNoted(id, at),
     withdraw: (id) => supervisor.cards.hostCards.withdrawHostCard(id, "fseventsd-reading-ended"),
     inFrontOf: (computerId) => {
       if (
@@ -1371,16 +1373,21 @@ export async function createServices(
         return !askedFromAView() || (device?.system === "macos" && device.onThisMac === true);
       return device?.system === "macos" && view === computerId;
     },
-    restart: async (computerId, { pid, started }) => {
+    restart: async (computerId, { pid, started }, automatic) => {
       if (computerId === null) {
         if (standIns.isolatedResources && !standIns.fseventsdFixture) return "failed";
         return requestFseventsdRestart(
           { pid, started },
           standIns.fseventsdFixture,
           standIns.fseventsdFixturePrompt,
+          automatic,
         );
       }
-      const raw = await workDevices.ask(computerId, FSEVENTSD_RESTART_ORDER, [{ pid, started }]);
+      const raw = await workDevices.ask(
+        computerId,
+        FSEVENTSD_RESTART_ORDER,
+        automatic ? [{ pid, started }, { automatic: true }] : [{ pid, started }],
+      );
       return fseventsdRestartResultSchema.parse(raw);
     },
   });

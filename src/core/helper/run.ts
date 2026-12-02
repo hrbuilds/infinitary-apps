@@ -75,7 +75,8 @@ import type { HostChildSpawner, HostKeychain } from "../host";
 import { hostEnv } from "../hostEnv";
 import type { MediaProbe, TypefaceProbe } from "../pi/cardImages";
 import type { DiskDiscovery } from "../placed/diskVolumes";
-import { fseventsdFixture, fseventsdSampler } from "../placed/fseventsdReading";
+import { withAutomatic } from "../placed/fseventsdAutoRestart";
+import { fseventsdFixture, fseventsdSampler, readFseventsd } from "../placed/fseventsdReading";
 import { requestFseventsdRestart } from "../placed/fseventsdRestart";
 import { type LoadLine, workLoadLine } from "../placed/loadLine";
 import { answerPlacementFacts } from "../placed/placementFacts";
@@ -434,7 +435,7 @@ export function startHelper(options: StartHelperOptions): StartHelperOutcome {
       ? fseventsdFixture(fileEventsFixture)
       : isolatedResources
         ? undefined
-        : fseventsdSampler(),
+        : fseventsdSampler(withAutomatic(readFseventsd)),
     processes: readProcesses,
     disk: {
       discovery: options.diskDiscovery,
@@ -1096,8 +1097,13 @@ export function startHelper(options: StartHelperOptions): StartHelperOutcome {
       }
       if (channel === FSEVENTSD_RESTART_ORDER) {
         if (isolatedResources && !fileEventsFixture) return "failed";
-        const [expected] = resourceOrders[FSEVENTSD_RESTART_ORDER].request.parse(args);
-        return requestFseventsdRestart(expected, fileEventsFixture, fileEventsFixturePrompt);
+        const [expected, turnOn] = resourceOrders[FSEVENTSD_RESTART_ORDER].request.parse(args);
+        return requestFseventsdRestart(
+          expected,
+          fileEventsFixture,
+          fileEventsFixturePrompt,
+          turnOn?.automatic === true,
+        );
       }
       if (channel === RESOURCE_ORDER) {
         const [receipt] = resourceOrders[RESOURCE_ORDER].request.parse(args);

@@ -1,0 +1,21 @@
+{
+  "entries": [
+    {
+      "id": "automatic-file-change-service-restart",
+      "kind": "feature",
+      "title": "Let a Mac keep its file change service in check",
+      "body": "The file change service card now offers Restart and keep it in check. With one administrator approval on that Mac, it restarts the service whenever it passes 2 GB, at most once a day, saving a diagnostic first, and Infinitary tells you each time. One Terminal line turns it off.",
+      "area": "devices",
+      "picture": {
+        "dark": "automatic-file-change-service-restart-dark.webp",
+        "light": "automatic-file-change-service-restart-light.webp",
+        "alt": "The file change service card shows the footprint, explains automatic restart and offers Restart, Restart and keep it in check, and Not now."
+      },
+      "noDocsSite": "The choice and the line that turns it off are on the card itself, and the docs site has no page about the file change service.",
+      "provenance": {
+        "origin": "change"
+      }
+    }
+  ],
+  "exclusions": []
+}

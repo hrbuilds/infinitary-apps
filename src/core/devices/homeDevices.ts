@@ -38,7 +38,8 @@ import { ComputerLoads } from "../placed/computerLoads";
 import { ComputerResourceFeed } from "../placed/computerResourceFeed";
 import { ComputerResources } from "../placed/computerResources";
 import type { DiskComputerSample } from "../placed/diskWarning";
-import { fseventsdFixture, fseventsdSampler } from "../placed/fseventsdReading";
+import { withAutomatic } from "../placed/fseventsdAutoRestart";
+import { fseventsdFixture, fseventsdSampler, readFseventsd } from "../placed/fseventsdReading";
 import { LoadLine } from "../placed/loadLine";
 import type { PlacedSessions } from "../placed/placedSessions";
 import { readProcesses } from "../placed/processResources";
@@ -209,7 +210,7 @@ export async function startHomeDevices(options: {
         ? fseventsdFixture(standIns.fseventsdFixture)
         : standIns.isolatedResources
           ? undefined
-          : fseventsdSampler(),
+          : fseventsdSampler(withAutomatic(readFseventsd)),
       processes: readProcesses,
       disk: {
         discovery: host.diskDiscovery,

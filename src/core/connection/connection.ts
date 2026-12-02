@@ -73,6 +73,7 @@ import {
   CARD_NOTE_PLACES,
   cardPushFor,
   decisionsFor,
+  FSEVENTSD_AUTO_RESTART,
   FSEVENTSD_RESOURCE_READING,
   legacyCardSnapshot,
   lookFor,
@@ -711,6 +712,7 @@ export function startConnection(options: ConnectionOptions): HomeConnection {
         sentFiles: listsChange(hello.changes, SENT_FILES),
         planSteps: listsChange(hello.changes, PLAN_STEPS_IN_BODY),
         fseventsd: listsChange(hello.changes, FSEVENTSD_RESOURCE_READING),
+        fseventsdAutomatic: listsChange(hello.changes, FSEVENTSD_AUTO_RESTART),
       };
       client.sharedCards =
         hello.system === "ios" || readsSharedCards(hello.protocolVersion, hello.changes);

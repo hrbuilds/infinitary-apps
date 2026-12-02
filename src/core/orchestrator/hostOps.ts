@@ -7,7 +7,7 @@ import type {
   TaskMoveFrom,
 } from "@shared/cards";
 import { softHoldWords } from "@shared/holds";
-import { FSEVENTSD_RESTART_OP } from "@shared/hostOps";
+import { FSEVENTSD_AUTO_RESTART_OP, FSEVENTSD_RESTART_OP } from "@shared/hostOps";
 import * as m from "@shared/i18n/messages.generated";
 import { TASK_CARD_VIA } from "@shared/provenance";
 import {
@@ -116,16 +116,19 @@ export class HostOps {
   }
 
   private fseventsd:
-    | { check: (id: string | undefined) => void; start: (id: string | undefined) => void }
+    | {
+        check: (id: string | undefined, automatic?: boolean) => void;
+        start: (id: string | undefined, automatic?: boolean) => void;
+      }
     | undefined;
 
   setFseventsd(handler: NonNullable<HostOps["fseventsd"]>): void {
     this.fseventsd = handler;
   }
 
-  checkFseventsd(id: string | undefined): void {
+  checkFseventsd(id: string | undefined, automatic = false): void {
     if (!this.fseventsd) throw new Error(m.fseventsdReadingChanged());
-    this.fseventsd.check(id);
+    this.fseventsd.check(id, automatic);
   }
 
   private projectSetup: ProjectSetupHandler | null = null;
@@ -154,6 +157,9 @@ export class HostOps {
     switch (effect.op) {
       case FSEVENTSD_RESTART_OP:
         void this.fseventsd?.start(effect.arg);
+        return {};
+      case FSEVENTSD_AUTO_RESTART_OP:
+        void this.fseventsd?.start(effect.arg, true);
         return {};
       case "secrets-decision":
         if (effect.arg) void this.secretsDecision?.(effect.arg);

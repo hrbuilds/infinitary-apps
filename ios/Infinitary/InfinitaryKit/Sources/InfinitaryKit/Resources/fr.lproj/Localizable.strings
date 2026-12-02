@@ -1450,6 +1450,16 @@
 "followOnXTail" = " pour les nouvelles entre les versions.";
 "fseventsdAfter" = "La mémoire utilisée par le service de suivi des fichiers est passée de %2$@ à %1$@. Infinitary rouvrira les sessions Claude Code concernées à leur prochain tour.";
 "fseventsdAsking" = "Autorisez le redémarrage dans la fenêtre de macOS sur ce Mac.";
+"fseventsdAutoAfter" = "Le service utilisait %2$@ : ce Mac l’a donc redémarré de lui-même après avoir enregistré un échantillon de diagnostic. La nouvelle instance utilise %1$@. Infinitary rouvrira les sessions Claude Code concernées à leur prochain tour.";
+"fseventsdAutoBefore" = "Le service utilisait %1$@ : ce Mac l’a donc redémarré de lui-même après avoir enregistré un échantillon de diagnostic. Infinitary rouvrira les sessions Claude Code concernées à leur prochain tour.";
+"fseventsdAutoRecovered" = "%2$@ récupérés automatiquement sur %1$@";
+"fseventsdAutoReplaced" = "Le service de suivi des fichiers a redémarré automatiquement sur %1$@";
+"fseventsdAutomaticHeading" = "Le garder sous contrôle désormais";
+"fseventsdAutomaticOff" = "Pour désactiver le redémarrage automatique, exécutez cette ligne dans Terminal sur %1$@. Elle demande le mot de passe administrateur.";
+"fseventsdAutomaticOffTitle" = "Désactiver le redémarrage automatique";
+"fseventsdAutomaticOffer" = "Avec « Redémarrer et garder sous contrôle », %1$@ vérifie le service toutes les 5 minutes et le redémarre dès qu’il dépasse %2$@, au plus une fois par jour, après avoir enregistré un échantillon. Vous l’approuvez une seule fois, dans la même invite macOS, et je vous préviens à chaque fois.";
+"fseventsdAutomaticOn" = "Le redémarrage automatique est activé sur %1$@ : au-delà de %2$@, il redémarre le service de lui-même, au plus une fois par jour.";
+"fseventsdAutomaticThere" = "L’invite administrateur n’apparaît que sur %1$@. Choisissez « Redémarrer et garder sous contrôle » dans Infinitary sur ce Mac.";
 "fseventsdCancelled" = "Vous avez annulé le redémarrage.";
 "fseventsdChecking" = "J’ai demandé à macOS de redémarrer le service. Je vais vérifier la mémoire utilisée par le nouveau processus.";
 "fseventsdCompressed" = "%1$@ compressés";
@@ -1462,6 +1472,7 @@
 "fseventsdRecovered" = "%2$@ récupérés sur %1$@";
 "fseventsdReplaced" = "Le service de suivi des fichiers a redémarré sur %1$@";
 "fseventsdRestart" = "Redémarrer le service de suivi des fichiers";
+"fseventsdRestartAutomatic" = "Redémarrer et garder sous contrôle";
 "fseventsdSizeGB" = "%1$@ Go";
 "fseventsdSizeMB" = "%1$@ Mo";
 "fseventsdSwap" = "%1$@ de mémoire d’échange utilisée";

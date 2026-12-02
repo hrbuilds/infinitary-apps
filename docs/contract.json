@@ -8775,6 +8775,50 @@
                                 "cpuPercent": {
                                   "type": "number",
                                   "minimum": 0
+                                },
+                                "automatic": {
+                                  "type": "object",
+                                  "properties": {
+                                    "on": {
+                                      "type": "boolean"
+                                    },
+                                    "last": {
+                                      "type": "object",
+                                      "properties": {
+                                        "at": {
+                                          "type": "integer",
+                                          "exclusiveMinimum": 0,
+                                          "maximum": 8640000000000000
+                                        },
+                                        "result": {
+                                          "type": "string",
+                                          "enum": [
+                                            "restarted",
+                                            "failed"
+                                          ]
+                                        },
+                                        "pid": {
+                                          "type": "integer",
+                                          "minimum": 2,
+                                          "maximum": 2147483647
+                                        },
+                                        "footprintBytes": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 9007199254740991
+                                        }
+                                      },
+                                      "required": [
+                                        "at",
+                                        "result",
+                                        "pid",
+                                        "footprintBytes"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "on"
+                                  ]
                                 }
                               },
                               "required": [
@@ -20935,6 +20979,7 @@
                             "type": "string",
                             "enum": [
                               "restart-fseventsd",
+                              "restart-fseventsd-automatic",
                               "restore-account",
                               "move-flagship",
                               "retry-firstmate",
@@ -22460,6 +22505,7 @@
                               "type": "string",
                               "enum": [
                                 "restart-fseventsd",
+                                "restart-fseventsd-automatic",
                                 "restore-account",
                                 "move-flagship",
                                 "retry-firstmate",
@@ -62183,6 +62229,50 @@
                                     "cpuPercent": {
                                       "type": "number",
                                       "minimum": 0
+                                    },
+                                    "automatic": {
+                                      "type": "object",
+                                      "properties": {
+                                        "on": {
+                                          "type": "boolean"
+                                        },
+                                        "last": {
+                                          "type": "object",
+                                          "properties": {
+                                            "at": {
+                                              "type": "integer",
+                                              "exclusiveMinimum": 0,
+                                              "maximum": 8640000000000000
+                                            },
+                                            "result": {
+                                              "type": "string",
+                                              "enum": [
+                                                "restarted",
+                                                "failed"
+                                              ]
+                                            },
+                                            "pid": {
+                                              "type": "integer",
+                                              "minimum": 2,
+                                              "maximum": 2147483647
+                                            },
+                                            "footprintBytes": {
+                                              "type": "integer",
+                                              "minimum": 0,
+                                              "maximum": 9007199254740991
+                                            }
+                                          },
+                                          "required": [
+                                            "at",
+                                            "result",
+                                            "pid",
+                                            "footprintBytes"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "on"
+                                      ]
                                     }
                                   },
                                   "required": [
@@ -96857,6 +96947,7 @@
                                   "type": "string",
                                   "enum": [
                                     "restart-fseventsd",
+                                    "restart-fseventsd-automatic",
                                     "restore-account",
                                     "move-flagship",
                                     "retry-firstmate",
@@ -115039,6 +115130,7 @@
                             "type": "string",
                             "enum": [
                               "restart-fseventsd",
+                              "restart-fseventsd-automatic",
                               "restore-account",
                               "move-flagship",
                               "retry-firstmate",
@@ -127065,6 +127157,50 @@
                                 "cpuPercent": {
                                   "type": "number",
                                   "minimum": 0
+                                },
+                                "automatic": {
+                                  "type": "object",
+                                  "properties": {
+                                    "on": {
+                                      "type": "boolean"
+                                    },
+                                    "last": {
+                                      "type": "object",
+                                      "properties": {
+                                        "at": {
+                                          "type": "integer",
+                                          "exclusiveMinimum": 0,
+                                          "maximum": 8640000000000000
+                                        },
+                                        "result": {
+                                          "type": "string",
+                                          "enum": [
+                                            "restarted",
+                                            "failed"
+                                          ]
+                                        },
+                                        "pid": {
+                                          "type": "integer",
+                                          "minimum": 2,
+                                          "maximum": 2147483647
+                                        },
+                                        "footprintBytes": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 9007199254740991
+                                        }
+                                      },
+                                      "required": [
+                                        "at",
+                                        "result",
+                                        "pid",
+                                        "footprintBytes"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "on"
+                                  ]
                                 }
                               },
                               "required": [
@@ -142920,31 +143056,74 @@
       "inf:computer:fseventsd-restart": {
         "effect": "change",
         "request": {
-          "type": "array",
-          "prefixItems": [
+          "anyOf": [
             {
-              "type": "object",
-              "properties": {
-                "pid": {
-                  "type": "integer",
-                  "minimum": 2,
-                  "maximum": 2147483647
-                },
-                "started": {
-                  "type": "integer",
-                  "exclusiveMinimum": 0,
-                  "maximum": 8640000000000000
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "pid": {
+                      "type": "integer",
+                      "minimum": 2,
+                      "maximum": 2147483647
+                    },
+                    "started": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 8640000000000000
+                    }
+                  },
+                  "required": [
+                    "pid",
+                    "started"
+                  ]
                 }
-              },
-              "required": [
-                "pid",
-                "started"
-              ]
+              ],
+              "items": false,
+              "minItems": 1,
+              "maxItems": 1
+            },
+            {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "pid": {
+                      "type": "integer",
+                      "minimum": 2,
+                      "maximum": 2147483647
+                    },
+                    "started": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 8640000000000000
+                    }
+                  },
+                  "required": [
+                    "pid",
+                    "started"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "automatic": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "automatic"
+                  ]
+                }
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2
             }
-          ],
-          "items": false,
-          "minItems": 1,
-          "maxItems": 1
+          ]
         },
         "response": {
           "anyOf": [
@@ -143506,6 +143685,50 @@
                     "cpuPercent": {
                       "type": "number",
                       "minimum": 0
+                    },
+                    "automatic": {
+                      "type": "object",
+                      "properties": {
+                        "on": {
+                          "type": "boolean"
+                        },
+                        "last": {
+                          "type": "object",
+                          "properties": {
+                            "at": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 8640000000000000
+                            },
+                            "result": {
+                              "type": "string",
+                              "enum": [
+                                "restarted",
+                                "failed"
+                              ]
+                            },
+                            "pid": {
+                              "type": "integer",
+                              "minimum": 2,
+                              "maximum": 2147483647
+                            },
+                            "footprintBytes": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "at",
+                            "result",
+                            "pid",
+                            "footprintBytes"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "on"
+                      ]
                     }
                   },
                   "required": [
