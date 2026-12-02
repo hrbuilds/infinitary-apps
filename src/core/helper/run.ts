@@ -177,7 +177,8 @@ export type StartHelperOptions = {
   /**
    * The app's own automatic fseventsd restart program on a Mac, which turning
    * the job on copies for root and every reading compares root's copy with.
-   * Without it the reading reports the job off and the order cannot turn it on.
+   * Without it the reading carries no automatic state, so the card treats the
+   * Mac as one built before the feature and offers no opt-in.
    */
   fseventsdHelper?: string;
   /**

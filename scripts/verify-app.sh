@@ -188,6 +188,14 @@ check_signature "$APP_DIR"
 check_signature "$APP_DIR/Contents/MacOS/$EXPECTED_EXECUTABLE"
 check_signature "$APP_DIR/Contents/MacOS/$BACKGROUND_EXECUTABLE"
 check_signature "$FSEVENTSD_HELPER"
+# The requirement the app's reader holds root's copy to after an update
+# (src/core/placed/fseventsdAutoRestart.ts): a helper signed under another
+# identifier would read as off on every opted-in Mac.
+FSEVENTSD_REQUIREMENT="$(node --input-type=module -e \
+  "import('$SCRIPT_DIR/../src/shared/releaseRequirement.ts').then((m) => process.stdout.write(m.releaseRequirementFor('infinitary-fseventsd-restart')))")" \
+  || fail "could not read the automatic fseventsd restart program's requirement"
+codesign --verify --strict "-R=$FSEVENTSD_REQUIREMENT" "$FSEVENTSD_HELPER" 2>&1 \
+  || fail "$FSEVENTSD_HELPER does not meet the requirement the app's reader holds it to"
 while IFS= read -r -d '' helper; do
   check_signature "$helper"
 done < <(find "$APP_DIR/Contents/Frameworks" -maxdepth 1 -name "*.app" -print0)
