@@ -37,9 +37,15 @@ import { premiumRetryPossible } from "./holds";
 import type { AccountServeability } from "./idleLadder";
 import { blockedText, gateText } from "./intake";
 import type { PersonalBriefFacts } from "./intentBrief";
-import { addedContextBytes } from "./promptContext";
+import { candidateFrameBytes, type Remark } from "./promptContext";
 import { reviewCoversHead, reviewPassesUnpushed } from "./reviewCarry";
-import { guidanceMarkOf, guidanceOf, laneTurnText, rowAttachments } from "./wakes";
+import {
+  type GuidanceUnfit,
+  guidanceMarkOf,
+  guidanceOf,
+  laneTurnText,
+  rowAttachments,
+} from "./wakes";
 import { deliverableOf } from "./workShape";
 
 /**
@@ -227,16 +233,19 @@ export class CrewFacts {
 
   /**
    * Why lane row `id` cannot go to its task's session now, or undefined when it can: a framed
-   * link refused it (`refused`) and a session on this Mac has no frame. `bare` when the row's line
-   * alone passed the frame, which every link that runs work frames alike, and `context` while its
-   * prompt's context now (`addedContextBytes`) would not be `over` bytes shorter than it was.
+   * link refused it (`refused`), a session on this Mac has no frame, and the order a prompt would
+   * carry it in now, under `remark` when it goes back under a new mark, still passes the frame
+   * (`candidateFrameBytes`). `bare` when its line alone would, which every link that runs work
+   * frames alike, and `context` when only what its prompt carries beside it does.
    */
-  guidanceUnfit(taskId: string, id: number): "bare" | "context" | undefined {
+  guidanceUnfit(taskId: string, id: number, remark?: Remark): GuidanceUnfit | undefined {
     const refused = guidanceOf(this.core.options.inbox.get(id)?.facts)?.refused;
     if (!refused || this.machineOf(taskId) === LOCAL_MACHINE_ID) return undefined;
-    if (refused.over > refused.context) return "bare";
-    return addedContextBytes(this.core, taskId, id) <= refused.context - refused.over
-      ? undefined
+    if (candidateFrameBytes(this.core, taskId, id, { remark }) <= CONNECTION_MAX_FRAME_BYTES)
+      return undefined;
+    return candidateFrameBytes(this.core, taskId, id, { remark, bare: true }) >
+      CONNECTION_MAX_FRAME_BYTES
+      ? "bare"
       : "context";
   }
 

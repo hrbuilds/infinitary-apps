@@ -41,7 +41,7 @@ import { JOB_BOUND_MS } from "./idleLadder";
 import { type BriefPart, briefText } from "./intentBrief";
 import { checkBackAsk, checkBackAskOnce } from "./jobWakes";
 import { outageFailedWake, stuckWake } from "./outageWakes";
-import { composePrompt, contextBytes, directionsFor } from "./promptContext";
+import { BACKLOG_STEER_LINE, composePrompt, directionsFor } from "./promptContext";
 import { closingWords } from "./readerData";
 import { implausibleReport } from "./reportPlausibility";
 import { sortReport } from "./reportSort";
@@ -79,12 +79,7 @@ const OWN_LANE_KINDS: ReadonlySet<string> = new Set([
  */
 export const QUEUED_GUIDANCE_LINE = "Delivered guidance that waited for its turn to end";
 
-/**
- * What a started task in the backlog hears with words sent to it (INF-2062):
- * it answers them and stays there, since only a Start picks it up again.
- */
-export const BACKLOG_STEER_LINE =
-  "This task waits in the backlog: answer what follows, then stop and wait. Do not carry on with the work until it is started again.";
+export { BACKLOG_STEER_LINE } from "./promptContext";
 
 const QUEUED_GUIDANCE_FOLD = "queued-guidance";
 
@@ -237,8 +232,6 @@ export class CrewTurns {
         directions,
         assignment,
       });
-    // What the prompt's context added to its frame, kept with a link's refusal of it.
-    let context = 0;
     try {
       // The one place a crewmate is told its project's directions: the
       // brief holds none, so a first turn carries them once, and a brief
@@ -271,7 +264,6 @@ export class CrewTurns {
         ({ served, lane } = compose(directions, assignment));
         order = laneOrder(ids);
       }
-      context = contextBytes(served, laneText);
       // This computer is being updated: the turn never reaches its model,
       // and its rows go again once the update is over (`saveForUpdate`).
       if (this.core.updates.heldForUpdate(task.id)) {
@@ -337,7 +329,7 @@ export class CrewTurns {
         // its rows spend an attempt each time, as a refusal does, and are set aside after the
         // last one; the task stays open.
         task.lastTurnError ??= message;
-        task.lastTurnTooLong = { refusal: caught, context };
+        task.lastTurnTooLong = caught;
         this.turnComplete(task);
       } else if (isSignInFailure(task.session?.controlProfile, message)) {
         // A sign-in the provider refused as the turn started (Pi's "No API
@@ -822,7 +814,7 @@ export class CrewTurns {
                 : {},
         );
       } else if (tooLong) {
-        this.core.watch.releaseTooLong(task.id, inFlight, tooLong.refusal, tooLong.context);
+        this.core.watch.releaseTooLong(inFlight, tooLong);
       } else if (providerError) {
         this.core.options.inbox.release(inFlight);
       } else if (cutByUpdate) {

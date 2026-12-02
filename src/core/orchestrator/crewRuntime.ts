@@ -323,11 +323,8 @@ export type TaskRuntime = {
   lastTurnCutOff?: CutOff;
   /** `lastTurnError` is the model's context limit, as the backend typed it. */
   lastTurnContextOverflow?: true;
-  /**
-   * `lastTurnError` is its computer's link refusing the prompt as longer than one frame, with the
-   * frame bytes the prompt's context added to its lines (`contextBytes`).
-   */
-  lastTurnTooLong?: { refusal: OrderTooLongError; context: number };
+  /** `lastTurnError` is its computer's link refusing the prompt as longer than one frame. */
+  lastTurnTooLong?: OrderTooLongError;
   /** The review assignment the last prompt carried, weighed again with a refused row. */
   servedAssignment?: string;
   /** `lastTurnError` is the model refusing the conversation, as the backend typed it. */

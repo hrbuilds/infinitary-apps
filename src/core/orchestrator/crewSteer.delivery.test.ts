@@ -11,6 +11,7 @@ import { createHash } from "node:crypto";
 import { crc32, deflateSync } from "node:zlib";
 import { CARD_REPLY_MAX_CHARS, TURN_IMAGE_MAX_BYTES } from "@shared/cards";
 import { CONNECTION_MAX_FRAME_BYTES, invokeArgs } from "@shared/connection";
+import type { SummaryPoint } from "@shared/summaryPoint";
 import { SESSION_ORDER_ROOM } from "@shared/work";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -21,6 +22,7 @@ import {
   intentOf,
   queuedGuidanceLines,
   reboot,
+  type SetupExtras,
   setup,
   tick,
   workComputer,
@@ -32,10 +34,12 @@ import { CLAUDE_CONTROL_PROFILE } from "../claude/claudeQueryCore";
 import { OrderTooLongError } from "../connection/orderFrame";
 import { initOverflowDir } from "../overflow";
 import { PlacedSession, type PlacedSessionLink } from "../placed/placedSession";
+import { SESSION_COMPACTION, summaryCompaction } from "../session/compaction";
+import type { SessionCompaction } from "../session/session";
 import { FIRSTMATE_RECIPIENT, INBOX_ATTEMPT_MAX, type InboxRow } from "../storage/inboxStore";
 import { entryNote } from "../tasks/crewTranscript";
 import { declareMergeGuidance, keptNote, outstandingGuidance } from "./mergeAuthorization";
-import { PENDING_RESPONSES_END, PENDING_RESPONSES_OPENING } from "./reportWakes";
+import { conversationRestartWake } from "./turnWakes";
 import {
   guidanceMarkOf,
   guidanceOf,
@@ -102,7 +106,9 @@ type Frame = { channel: string; bytes: number; text: string; images: number; ord
  * connection does (`OrderTooLongError`), though it keeps that frame's facts too. Its first
  * `refuseSteers` steers are refused once framed, as a turn that did not take them, and its first
  * `refusePrompts` prompts as the connection refuses an order past its frame; the rest are
- * delivered, and each prompt starts a turn there, answered once `answer` resolves.
+ * delivered, and each prompt starts a turn there, answered once `answer` resolves. Each prompt
+ * carries the summary rule `compaction` answers, the crew's own unless a test changes it, as the
+ * placed sessions' link does (`PlacedSessions`).
  */
 function framedPlaced(
   taskId: string,
@@ -111,7 +117,13 @@ function framedPlaced(
     refuseSteers = 0,
     refusePrompts = 0,
     answer = async () => {},
-  }: { refuseSteers?: number; refusePrompts?: number; answer?: () => Promise<void> } = {},
+    compaction = () => SESSION_COMPACTION,
+  }: {
+    refuseSteers?: number;
+    refusePrompts?: number;
+    answer?: () => Promise<void>;
+    compaction?: () => SessionCompaction;
+  } = {},
 ) {
   let refusing = refuseSteers;
   let refusingPrompts = refusePrompts;
@@ -121,6 +133,7 @@ function framedPlaced(
     backend: "claude",
     recordDir: "/tmp/placed-record",
     callbacks: undefined,
+    compaction,
     order: async (channel, args) => {
       const text = JSON.stringify({
         t: "invoke",
@@ -189,8 +202,12 @@ fakeCrewTimersEachTest();
 const MINI = "mini-device";
 
 /** A crewmate in its first turn, on a supervisor whose computer that runs work answers `fields`. */
-async function running(fields: Parameters<typeof workComputer>[2] = {}, crewmate = fakeCrewmate()) {
-  const h = setup(crewmate, { machines: workComputer(MINI, "Studio Mac mini", fields) });
+async function running(
+  fields: Parameters<typeof workComputer>[2] = {},
+  crewmate = fakeCrewmate(),
+  extras: SetupExtras = {},
+) {
+  const h = setup(crewmate, { ...extras, machines: workComputer(MINI, "Studio Mac mini", fields) });
   const { taskId } = await h.supervisor.intake.commission({
     title: "Count presses",
     intent: intentOf("make the meter count every press"),
@@ -633,10 +650,7 @@ describe("one delivery from a crewmate's lane", () => {
     expect(tries()).toBe(INBOX_ATTEMPT_MAX);
     expect(h.inbox.get(big.id)?.escalatedAt).not.toBeNull();
     expect(guidanceOf(h.inbox.get(big.id)?.facts)?.refused).toEqual({
-      over:
-        (frames.filter((frame) => frame.text.includes("Big message.")).at(-1)?.bytes ?? 0) -
-        CONNECTION_MAX_FRAME_BYTES,
-      context: 0,
+      bytes: frames.filter((frame) => frame.text.includes("Big message.")).at(-1)?.bytes,
     });
     expect(held()).toContain("longer than one order to a computer that runs work can carry");
     const wakes = h.inbox
@@ -709,7 +723,7 @@ describe("one delivery from a crewmate's lane", () => {
 
   // The first mate relays the captain's words in a message that fits one frame on its own and passes
   // it once the prompt lists the pending questions beside it. Its computer's link refuses that
-  // prompt, so the lane keeps the refusal on the row, by how much and with what beside it. The app
+  // prompt, so the lane keeps the refusal on the row with the refused frame's length. The app
   // quits after the third refusal and the sweep at the next launch, with no runtime, sets the row
   // aside: it still holds the kept merge, and the wake and the hold say it waits until it fits.
   // The first mate's next message leaves it set aside, its attempts unspent, while nothing changed.
@@ -789,17 +803,9 @@ describe("one delivery from a crewmate's lane", () => {
     }
     expect(tries()).toBe(INBOX_ATTEMPT_MAX);
     expect(h.inbox.get(big.id)?.escalatedAt).toBeNull();
-    const refused = guidanceOf(h.inbox.get(big.id)?.facts)?.refused;
-    expect(refused?.over).toBe(
-      (frames.filter((frame) => frame.text.includes("Big message.")).at(-1)?.bytes ?? 0) -
-        CONNECTION_MAX_FRAME_BYTES,
-    );
-    // Over by more than the requests' own words: only the block's heading and end make room.
-    if (!refused) throw new Error("the refusal was not kept");
-    expect(refused.context - refused.over).toBeGreaterThanOrEqual(0);
-    expect(refused.context - refused.over).toBeLessThan(
-      Buffer.byteLength(PENDING_RESPONSES_OPENING + PENDING_RESPONSES_END),
-    );
+    expect(guidanceOf(h.inbox.get(big.id)?.facts)?.refused).toEqual({
+      bytes: frames.filter((frame) => frame.text.includes("Big message.")).at(-1)?.bytes,
+    });
     await h.supervisor.disposeAll();
 
     const boot = fakeCrewmate();
@@ -880,8 +886,6 @@ describe("one delivery from a crewmate's lane", () => {
     expect(besideBig).toHaveLength(2);
     h.inbox.cancelResponse(besideBig[0]?.id ?? "");
     expect(held()).toContain("too long for one order with the context");
-    h.inbox.cancelResponse(besideBig[1]?.id ?? "");
-    expect(held()).not.toContain("too long");
     // The wake queued before stays true read now: it names no move as needed.
     expect(
       h.inbox
@@ -889,14 +893,310 @@ describe("one delivery from a crewmate's lane", () => {
         .filter((row) => row.facts?.kind === "guidance-set-aside")
         .map(renderWake)[0],
     ).toContain("puts back only those that fit by the time it goes");
+    // The message that cancels the last of them weighs the row without that request's block, so
+    // it puts the row back in the same send.
     const sent = after.length;
-    await fresh.steer.steerCrewmate(h.taskId, "Over to you.", "firstmate");
+    await fresh.steer.steerCrewmate(h.taskId, "Over to you.", "firstmate", {
+      response: { mode: "guidance-only", cancel: [besideBig[1]?.id ?? ""] },
+    });
     await vi.waitFor(() =>
       expect(after.slice(sent).some((frame) => frame.text.includes("Big message."))).toBe(true),
     );
+    expect(h.inbox.pendingResponses(h.taskId).map((request) => request.id)).not.toContain(
+      besideBig[1]?.id,
+    );
     const back = after.slice(sent).find((frame) => frame.text.includes("Big message."));
     expect(back?.bytes).toBeLessThanOrEqual(CONNECTION_MAX_FRAME_BYTES);
-    expect(held()).toContain(`mark ${guidanceMarkOf(h.inbox.get(big.id)?.facts)})`);
+    const newMark = guidanceMarkOf(h.inbox.get(big.id)?.facts) ?? 0;
+    expect(newMark).toBeGreaterThan(probeMark);
+    expect(held()).toContain(`mark ${newMark})`);
+    const declare = () =>
+      declareMergeGuidance(
+        h.tasks,
+        h.taskId,
+        { mark: newMark, impact: "none", evidence: "It asks for nothing new." },
+        Date.now(),
+      ).read;
+    // Its mark is declared only after the session reads the prompt that carried it back: the
+    // record places that read by the entry the read named.
+    const reads = () =>
+      h.tasks
+        .timeline(h.taskId)
+        .find((event) => event.kind === "steered" && event.data?.inboxId === big.id)?.data
+        ?.prompts as string[] | undefined;
+    const readAt = (entry: string) => (reads() ?? []).some((note) => note.endsWith(`@${entry}`));
+    expect(readAt("id:u9")).toBe(false);
+    boot.emit({
+      type: "input_read",
+      textSha256: sha256(back?.text ?? ""),
+      entry: "id:u9",
+      order: back?.orderId,
+    });
+    await tick();
+    expect(readAt("id:u9")).toBe(true);
+    expect(declare()).toBe(true);
+    expect(outstandingGuidance(authorization())).toBeUndefined();
+    await fresh.disposeAll();
+  });
+
+  // The summary rule every prompt carries rides the same frame as the relay's words: Automatic
+  // names its token ceiling and price step, while "Each model's limit" names nothing. Two relays its
+  // computer's link refused under Automatic, with nothing else beside them, go back on that same
+  // computer under "Each model's limit" only if the order they would ride then fits one frame
+  // (`candidateFrameBytes`): one that would fit to the byte goes back, one a byte longer stays set
+  // aside. The later one's wake is queued while it would fit and read after the setting turned
+  // back, so it names the condition, and the first mate's message then leaves it set aside.
+  it("weighs a refused relay by the summary rule its prompt would carry now, to the byte", async () => {
+    initOverflowDir(scratchDir("infinitary-crew-delivery-overflow-"));
+    let point: SummaryPoint = "automatic";
+    const h = await running({ folders: () => undefined }, fakeCrewmate(), {
+      summaryPoint: () => point,
+    });
+    h.tasks.placement.setDevice(h.taskId, MINI);
+    seedDelivery(h.tasks, h.taskId, { mergeAuthorization: standingApproval() });
+    vi.spyOn(h.supervisor.settling.approvals, "preflight").mockReturnValue({ wait: "guidance" });
+    h.supervisor.setFirstmateHooks({
+      notifyOp: (wake, origin, ref) => {
+        h.inbox.enqueueWake(FIRSTMATE_RECIPIENT, wake, origin, ref);
+      },
+      notifyCaptainChoice: vi.fn(),
+      retryConverse: vi.fn(),
+    });
+    h.crewmate.finishPrompt();
+    await tick();
+    const frames: Frame[] = [];
+    through(
+      h.crewmate,
+      framedPlaced(h.taskId, frames, { compaction: () => summaryCompaction(point) }),
+    );
+    const relay = (words: string) =>
+      h.supervisor.steer.steerCrewmate(h.taskId, words, "firstmate", { captainWords: true });
+    const authorization = () => {
+      const kept = h.tasks.get(h.taskId)?.delivery?.mergeAuthorization;
+      if (!kept) throw new Error("the kept merge approval ended");
+      return kept;
+    };
+    const held = () =>
+      h.supervisor.settling.approvals.guardOf(h.taskId, authorization(), true).held?.();
+    const tries = (words: string) => frames.filter((frame) => frame.text.includes(words)).length;
+    const rowOf = (words: string) => {
+      const row = h.inbox.allFor(h.taskId).find((each) => laneTurnText([each]).includes(words));
+      if (!row) throw new Error(`no lane row carries ${words}`);
+      return row;
+    };
+    const wakes = () =>
+      h.inbox
+        .allFor(FIRSTMATE_RECIPIENT)
+        .filter((row) => row.facts?.kind === "guidance-set-aside")
+        .map(renderWake);
+    const refuseUntilSpent = async (words: string) => {
+      for (let hour = 1; hour <= 16 && tries(words) < INBOX_ATTEMPT_MAX; hour += 1) {
+        vi.setSystemTime(Date.now() + 3_600_000);
+        await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now());
+        await tick();
+      }
+      expect(tries(words)).toBe(INBOX_ATTEMPT_MAX);
+    };
+    const sweepOnce = async () => {
+      vi.setSystemTime(Date.now() + 3_600_000);
+      await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now());
+      await tick();
+    };
+
+    // A short relay of the same kind measures the frame around a relay's words.
+    await relay("Probe.");
+    await vi.waitFor(() => expect(frames).toHaveLength(1));
+    const probe = (frames[0] as Frame).bytes;
+    h.crewmate.finishPrompt();
+    await tick();
+    declareMergeGuidance(
+      h.tasks,
+      h.taskId,
+      {
+        mark: authorization().guidance?.latest ?? 0,
+        impact: "none",
+        evidence: "It asks for nothing new.",
+      },
+      Date.now(),
+    );
+    // What "Each model's limit" takes off the frame, and what the weighing adds for the request id
+    // it counts at its longest where this link's ids here have one digit.
+    const shrink =
+      Buffer.byteLength(JSON.stringify(SESSION_COMPACTION)) -
+      Buffer.byteLength(JSON.stringify(summaryCompaction("model")));
+    const idRoom = String(Number.MAX_SAFE_INTEGER).length - 1;
+    const sized = (opening: string, bytes: number) =>
+      `${opening}${"a".repeat(bytes - probe + "Probe.".length - opening.length)}`;
+    const fitsTo = CONNECTION_MAX_FRAME_BYTES + shrink - idRoom;
+
+    // One a byte longer than would fit under "Each model's limit": refused and set aside.
+    await relay(sized("Far message. ", fitsTo + 1));
+    await vi.waitFor(() => expect(tries("Far message.")).toBe(1));
+    expect(frames.find((frame) => frame.text.includes("Far message."))?.bytes).toBe(fitsTo + 1);
+    await tick();
+    await refuseUntilSpent("Far message.");
+    await sweepOnce();
+    const far = rowOf("Far message.");
+    expect(far.escalatedAt).not.toBeNull();
+
+    // One that would fit to the byte: refused under Automatic, its wake queued once the setting
+    // changed and it would fit.
+    await relay(sized("Near message. ", fitsTo));
+    await vi.waitFor(() => expect(tries("Near message.")).toBe(1));
+    expect(frames.find((frame) => frame.text.includes("Near message."))?.bytes).toBe(fitsTo);
+    await tick();
+    await refuseUntilSpent("Near message.");
+    point = "model";
+    await sweepOnce();
+    const near = rowOf("Near message.");
+    expect(near.escalatedAt).not.toBeNull();
+    expect(guidanceOf(near.facts)?.refused).toEqual({
+      bytes: frames.filter((frame) => frame.text.includes("Near message.")).at(-1)?.bytes,
+    });
+    expect(wakes()).toHaveLength(2);
+
+    // Read after the setting turned back, the wake promises only what its computer can take then.
+    point = "automatic";
+    const nearWake = wakes()[1];
+    expect(nearWake).toContain("those its computer can take by the time it goes");
+    expect(nearWake).toContain("puts back only those that fit by the time it goes");
+    // The one a byte longer is too long alone even under the shortest rule, which the hold names.
+    expect(wakes()[0]).toContain("alone, are longer than one order");
+    expect(held()).toContain("longer than one order to a computer that runs work can carry");
+    const sent = frames.length;
+    await h.supervisor.steer.steerCrewmate(h.taskId, "Any news?", "firstmate");
+    await vi.waitFor(() =>
+      expect(frames.slice(sent).some((frame) => frame.text.includes("Any news?"))).toBe(true),
+    );
+    expect(frames.slice(sent).some((frame) => frame.text.includes("message. aaa"))).toBe(false);
+    expect(h.inbox.get(near.id)?.escalatedAt).not.toBeNull();
+    expect(h.inbox.get(near.id)?.attempts).toBe(INBOX_ATTEMPT_MAX);
+    h.crewmate.finishPrompt();
+    await tick();
+
+    // Under "Each model's limit" the next message puts back the one that fits, whole in one
+    // frame, and leaves the one a byte longer set aside.
+    point = "model";
+    const before = frames.length;
+    await h.supervisor.steer.steerCrewmate(h.taskId, "Over to you.", "firstmate");
+    await vi.waitFor(() =>
+      expect(frames.slice(before).some((frame) => frame.text.includes("Near message."))).toBe(true),
+    );
+    const back = frames.slice(before).find((frame) => frame.text.includes("Near message."));
+    expect(back?.bytes).toBeLessThanOrEqual(CONNECTION_MAX_FRAME_BYTES);
+    expect(frames.slice(before).some((frame) => frame.text.includes("Far message."))).toBe(false);
+    expect(h.inbox.get(far.id)?.escalatedAt).not.toBeNull();
+    expect(authorization().guidance?.stranded?.map((entry) => entry.row)).toEqual([far.id]);
+    expect(held()).toContain(`mark ${guidanceMarkOf(h.inbox.get(near.id)?.facts)})`);
+  });
+
+  // A relay whose line alone passes one frame rides its last attempt behind a renewed
+  // conversation's reason. The link's refusal of that order stays on the relay, since the reason
+  // leads the prompt and is no row beside it, so the sweep at the next launch, with no runtime,
+  // sets it aside holding, and the first mate's next message leaves it set aside on that computer.
+  it("keeps a relay's refusal when a renewed conversation's reason rode with it", async () => {
+    initOverflowDir(scratchDir("infinitary-crew-delivery-overflow-"));
+    const h = await running({ folders: () => undefined });
+    h.tasks.placement.setDevice(h.taskId, MINI);
+    seedDelivery(h.tasks, h.taskId, { mergeAuthorization: standingApproval() });
+    vi.spyOn(h.supervisor.settling.approvals, "preflight").mockReturnValue({ wait: "guidance" });
+    h.crewmate.finishPrompt();
+    await tick();
+    const frames: Frame[] = [];
+    through(h.crewmate, framedPlaced(h.taskId, frames));
+    await h.supervisor.steer.steerCrewmate(
+      h.taskId,
+      `Big message. ${"a".repeat(CONNECTION_MAX_FRAME_BYTES)}`,
+      "firstmate",
+      { captainWords: true },
+    );
+    await vi.waitFor(() => expect(frames).toHaveLength(1));
+    await tick();
+    const tries = () => frames.filter((frame) => frame.text.includes("Big message.")).length;
+    const sweep = async () => {
+      vi.setSystemTime(Date.now() + 3_600_000);
+      await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now());
+      await tick();
+    };
+    for (let hour = 1; hour <= 16 && tries() < INBOX_ATTEMPT_MAX - 1; hour += 1) await sweep();
+    expect(tries()).toBe(INBOX_ATTEMPT_MAX - 1);
+    h.inbox.enqueueWake(
+      h.taskId,
+      conversationRestartWake({
+        restart: { from: "earlier-conversation", changed: "unopenable" },
+        taskKey: "INF-1",
+      }),
+      "agent",
+      h.taskId,
+    );
+    await sweep();
+    expect(tries()).toBe(INBOX_ATTEMPT_MAX);
+    const last = frames.at(-1);
+    expect(last?.text).toContain("Big message.");
+    expect(last?.text).toContain(
+      laneTurnText(
+        h.inbox.allFor(h.taskId).filter((row) => row.facts?.kind === "conversation-restart"),
+      ),
+    );
+    const big = h.inbox
+      .allFor(h.taskId)
+      .find((row) => laneTurnText([row]).includes("Big message."));
+    if (!big) throw new Error("the big message left the lane");
+    expect(guidanceOf(big.facts)?.refused).toEqual({ bytes: last?.bytes });
+    await h.supervisor.disposeAll();
+
+    const boot = fakeCrewmate();
+    const after: Frame[] = [];
+    through(boot, framedPlaced(h.taskId, after));
+    const factory = {
+      backend: "claude" as const,
+      controlProfile: CLAUDE_CONTROL_PROFILE,
+      open: async () => boot,
+    };
+    const fresh = reboot(
+      h,
+      vi.fn(async () => boot),
+      {
+        machines: workComputer(MINI, "Studio Mac mini", {
+          folders: () => ({ work: "/tmp/wt", sessions: "/tmp/sessions" }),
+          factories: () => ({ claude: factory, pi: { ...factory, backend: "pi" as const } }),
+        }),
+      },
+    );
+    vi.spyOn(fresh.settling.approvals, "preflight").mockReturnValue({ wait: "guidance" });
+    fresh.setFirstmateHooks({
+      notifyOp: (wake, origin, ref) => {
+        h.inbox.enqueueWake(FIRSTMATE_RECIPIENT, wake, origin, ref);
+      },
+      notifyCaptainChoice: vi.fn(),
+      retryConverse: vi.fn(),
+    });
+    vi.setSystemTime(Date.now() + 3_600_000);
+    await fresh.watch.sweepTaskLane(h.taskId, Date.now());
+    await tick();
+    expect(h.inbox.get(big.id)?.escalatedAt).not.toBeNull();
+    const wakes = h.inbox
+      .allFor(FIRSTMATE_RECIPIENT)
+      .filter((row) => row.facts?.kind === "guidance-set-aside")
+      .map(renderWake);
+    expect(wakes).toHaveLength(1);
+    expect(wakes[0]).toContain("alone, are longer than one order");
+    const authorization = () => {
+      const kept = h.tasks.get(h.taskId)?.delivery?.mergeAuthorization;
+      if (!kept) throw new Error("the kept merge approval ended");
+      return kept;
+    };
+    expect(fresh.settling.approvals.guardOf(h.taskId, authorization(), true).held?.()).toContain(
+      "longer than one order to a computer that runs work can carry",
+    );
+
+    await fresh.steer.steerCrewmate(h.taskId, "Any news?", "firstmate");
+    await vi.waitFor(() =>
+      expect(after.some((frame) => frame.text.includes("Any news?"))).toBe(true),
+    );
+    expect(after.some((frame) => frame.text.includes("Big message."))).toBe(false);
+    expect(h.inbox.get(big.id)?.escalatedAt).not.toBeNull();
+    expect(h.inbox.get(big.id)?.attempts).toBe(INBOX_ATTEMPT_MAX);
     await fresh.disposeAll();
   });
 

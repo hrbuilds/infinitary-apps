@@ -158,11 +158,10 @@ type CarrierFacts =
        */
       leads?: number[];
       /**
-       * Its computer's link refused an order carrying this row alone as longer than one frame
-       * (`CrewWatch.releaseTooLong`): by `over` bytes, `context` of them the prompt's context
-       * added to its line. Only a send `over` bytes shorter can fit, so the row goes back to a
-       * framed link only once its prompt's context would be that much shorter, and never when
-       * `over` passes `context` (`CrewFacts.guidanceUnfit`).
+       * Its computer's link refused an order carrying this row alone, with whatever context its
+       * prompt held, as `bytes` long (`CrewWatch.releaseTooLong`). It goes back to a framed link
+       * only once the whole order a prompt would carry it in now fits one frame
+       * (`CrewFacts.guidanceUnfit`).
        */
       refused?: GuidanceRefusal;
     };
@@ -571,12 +570,12 @@ export function remarkGuidance(
   }));
 }
 
-/** How far past one frame its computer's link found an order carrying one lane row alone. */
-export type GuidanceRefusal = { over: number; context: number };
+/** The frame bytes its computer's link found in an order carrying one lane row alone. */
+export type GuidanceRefusal = { bytes: number };
 
 /**
- * Why a refused row cannot go now (`CrewFacts.guidanceUnfit`): its line alone passes every
- * framed link's limit, or its prompt's context is still too long beside it.
+ * Why a refused row cannot go to a framed link (`refusedKind`): its line alone passes every such
+ * link's limit, or it passes only with what its prompt carries beside it.
  */
 export type GuidanceUnfit = "bare" | "context";
 

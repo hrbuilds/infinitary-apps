@@ -20,6 +20,7 @@ import {
   type ControlProfile,
   type ModelSession,
   type SessionBackend,
+  type SessionCompaction,
   type SessionEvent,
   type SessionImage,
   type SessionRenewal,
@@ -55,6 +56,8 @@ export type PlacedSessionLink = {
   readonly callbacks: CrewmateToolDelegate | undefined;
   /** Asks the computer one order; refused with `DeviceOutOfReachError` while it is out of reach. */
   order<C extends WorkOrderChannel>(channel: C, args: unknown): Promise<WorkOrderResponse<C>>;
+  /** The home's summary rule as it is now, which each prompt carries (`summary-point.md`). */
+  compaction?(): SessionCompaction | undefined;
   inReach(): boolean;
   /** The computer lists the idle form of the detach order (`idle-let-go.md`). */
   takesIdleLetGo(): boolean;
@@ -84,10 +87,33 @@ type Waiting = {
 };
 
 /**
- * Room for what the home adds to a prompt on its way to the computer (its summary rule) and an
- * older computer's longer spelling of the channel.
+ * Room a prompt's frame keeps past what `promptOverflow` measures, as it always has: the
+ * connection's request id is measured at its longest and an older computer's spelling of the
+ * channel is shorter, so this is margin rather than a measured field.
  */
 const ORDER_ADDED_BYTES = 4 * 1024;
+
+/**
+ * A prompt order as the home sends it to a computer that runs work: one writer for the order sent
+ * and for one weighed without a session (`candidateFrameBytes`).
+ */
+export function promptOrderArgs(
+  orderId: string,
+  task: string,
+  text: string,
+  images: readonly SessionImage[] | undefined,
+  compaction: SessionCompaction | undefined,
+) {
+  return [
+    {
+      orderId,
+      task,
+      text,
+      ...(images?.length ? { images } : {}),
+      ...(compaction ? { compaction } : {}),
+    },
+  ];
+}
 
 const ENDED_TEXT = `This conversation was let go on ${HERE.this}.`;
 
@@ -244,7 +270,7 @@ export class PlacedSession implements ModelSession {
   }
 
   private promptArgs(orderId: string, text: string, images?: SessionImage[]) {
-    return [{ orderId, task: this.link.task, text, ...(images?.length ? { images } : {}) }];
+    return promptOrderArgs(orderId, this.link.task, text, images, this.link.compaction?.());
   }
 
   async steer(text: string, images?: SessionImage[], order?: string): Promise<void> {

@@ -951,7 +951,9 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     expect(wakes[0]).toContain("Like this");
     expect(wakes[1]).toContain("Keep it narrow");
     for (const wake of wakes)
-      expect(wake).toContain("your next steer_crewmate message to this task puts them back");
+      expect(wake).toContain(
+        "your next steer_crewmate message to this task puts back on its lane, ahead of your message, those its computer can take by the time it goes",
+      );
     expect(h.tasks.get("t-other")?.delivery?.mergeAuthorization).toEqual(other);
 
     // A newer line still waiting out its retry keeps its lower mark first.

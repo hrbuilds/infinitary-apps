@@ -1,5 +1,4 @@
 import { resolve as resolvePath } from "node:path";
-import { CONNECTION_MAX_FRAME_BYTES } from "@shared/connection";
 import { reportSummary } from "@shared/feed";
 import { formatDurationShort } from "@shared/quotaSignals";
 import { cutText } from "@shared/textCut";
@@ -26,6 +25,7 @@ import { SUPERVISOR_STEER, type TaskRuntime } from "./crewRuntime";
 import { JOB_BOUND_MS } from "./idleLadder";
 import { retireLeftoverBranches } from "./leftoverBranches";
 import { MainCheckWatcher } from "./mainCheckWake";
+import { refusedKind } from "./promptContext";
 import { RunWatcher } from "./runWatch";
 import { TAG_LOOK_MS } from "./tagWaits";
 import { ModelWaitError, NotAcceptedError } from "./taskMoves";
@@ -495,7 +495,7 @@ export class CrewWatch {
       } catch (caught) {
         // A conversation that did not open there again: they go back unspent.
         if (caught instanceof NotOpenThere) this.core.options.inbox.reparkUndelivered(ids);
-        else if (caught instanceof OrderTooLongError) this.releaseTooLong(taskId, ids, caught, 0);
+        else if (caught instanceof OrderTooLongError) this.releaseTooLong(ids, caught);
         else this.core.options.inbox.release(ids);
       }
       return;
@@ -618,29 +618,23 @@ export class CrewWatch {
 
   /**
    * Its computer's link refused, as longer than one frame, an order carrying lane rows `ids`: they
-   * go back on the lane with an attempt spent, and a marked row the order carried alone keeps by
-   * how much (`refused`), with the frame bytes `context` the prompt's context added to its line
-   * (none beside a steer), for its set-aside and the first mate's next message
-   * (`CrewFacts.guidanceUnfit`). An
-   * order of several rows records nothing, since fewer can fit. Both commit together, so a stop
-   * leaves no attempt spent without its refusal.
+   * go back on the lane with an attempt spent, and a marked row the order carried alone keeps the
+   * refusal (`refused`) for its set-aside and the first mate's next message
+   * (`CrewFacts.guidanceUnfit`). A renewed conversation's reason the prompt led with is its
+   * context, not a row beside it (`CrewTurns.runTurn`); an order of several other rows records
+   * nothing, since fewer can fit. Both commit together, so a stop leaves no attempt spent without
+   * its refusal.
    */
-  releaseTooLong(
-    taskId: string,
-    ids: readonly number[],
-    refusal: OrderTooLongError,
-    context: number,
-  ): void {
+  releaseTooLong(ids: readonly number[], refusal: OrderTooLongError): void {
     this.core.options.inbox.transaction(() => {
       this.core.options.inbox.release([...ids]);
-      const row = ids.length === 1 ? this.core.options.inbox.get(ids[0] as number) : undefined;
+      const carried = ids
+        .map((id) => this.core.options.inbox.get(id))
+        .filter((row) => row?.facts?.kind !== "conversation-restart");
+      const row = carried.length === 1 ? carried[0] : undefined;
       if (!row?.facts || guidanceOf(row.facts) === undefined) return;
-      const refused = {
-        over: refusal.bytes - CONNECTION_MAX_FRAME_BYTES,
-        context,
-      };
       this.core.options.inbox.revise(row.id, {
-        facts: markRefused(row.facts, refused),
+        facts: markRefused(row.facts, { bytes: refusal.bytes }),
         ...(row.ways ? { ways: row.ways } : {}),
       });
     });
@@ -656,17 +650,10 @@ export class CrewWatch {
     const title =
       this.core.tasks.get(taskId)?.title ?? this.core.options.tasks.get(taskId)?.title ?? taskId;
     const excerpt = capWithOverflow(laneText(rows.map(withoutFiles)), "escalate-guidance");
-    // A marked row its computer's link refused (`releaseTooLong`) and that would still not fit
-    // there: the first mate's next message leaves it set aside rather than sending it to be
-    // refused again (`CrewFacts.guidanceUnfit`). The wake is read later, so it says why, not
-    // whether it still holds then.
-    const unfit = unfitOf(
-      rows.map((row) =>
-        guidanceOf(row.facts) !== undefined
-          ? this.core.facts.guidanceUnfit(taskId, row.id)
-          : undefined,
-      ),
-    );
+    // A marked row its computer's link refused (`releaseTooLong`): the first mate's next message
+    // puts it back only if it fits by then (`CrewFacts.guidanceUnfit`). The wake is read later,
+    // so it tells the refusal, which stays so, never whether the row fits now.
+    const unfit = unfitOf(rows.map((row) => refusedKind(this.core, taskId, row.id)));
     // Setting the rows aside, the hold they leave and the first mate's wake commit together, so a
     // stop between them leaves no row set aside without its hold or its wake.
     this.core.options.inbox.transaction(() => {

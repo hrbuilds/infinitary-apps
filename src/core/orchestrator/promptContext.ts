@@ -1,12 +1,31 @@
+import { CONNECTION_MAX_FRAME_BYTES } from "@shared/connection";
+import { orderFrameBytes } from "../connection/orderFrame";
 import { renderDirections } from "../knowledge/directions";
 import { capWithOverflow } from "../overflow";
-import { LOCAL_MACHINE_ID } from "../session/session";
+import { promptOrderArgs } from "../placed/placedSession";
+import { SESSION_COMPACTION, summaryCompaction } from "../session/compaction";
+import { LOCAL_MACHINE_ID, type SessionCompaction } from "../session/session";
 import { INBOX_ATTEMPT_MAX } from "../storage/inboxStore";
 import type { CrewCore } from "./crewCore";
 import { servesDirections } from "./crewDirections";
 import type { TaskRuntime } from "./crewRuntime";
 import { PENDING_RESPONSES_END, PENDING_RESPONSES_OPENING } from "./reportWakes";
-import { keptReportNote, laneTurnText } from "./wakes";
+import {
+  type GuidanceUnfit,
+  guidanceOf,
+  keptReportNote,
+  laneTurnText,
+  remarkGuidance,
+  rowAttachments,
+} from "./wakes";
+
+/**
+ * What a started task in the backlog hears with words sent to it (INF-2062):
+ * it answers them and stays there, since only a Start picks it up again.
+ */
+// i18n-exempt: served to the crewmate's model
+export const BACKLOG_STEER_LINE =
+  "This task waits in the backlog: answer what follows, then stop and wait. Do not carry on with the work until it is started again.";
 
 /** What a crewmate prompt carries around the lane's lines (`CrewTurns.runTurn`). */
 export type PromptParts = {
@@ -25,7 +44,7 @@ export type PromptParts = {
 
 /**
  * The prompt's whole text and where its lines end. One writer for a prompt sent and for one
- * weighed again after its computer's link refused it (`addedContextBytes`), so both measure the
+ * weighed again after its computer's link refused it (`candidateFrameBytes`), so both measure the
  * same words; `measure` writes no overflow file.
  */
 export function composePrompt(
@@ -54,27 +73,56 @@ export function composePrompt(
   return { served, lane };
 }
 
-/**
- * The frame bytes a prompt's context adds to its lane text `lane`: JSON escapes each character on
- * its own, so the encoded prompt is the encoded lines plus exactly these bytes.
- */
-export function contextBytes(served: string, lane: string): number {
-  return Buffer.byteLength(JSON.stringify(served)) - Buffer.byteLength(JSON.stringify(lane));
-}
+/** The mark a row would go back under, with its approval scope (`KeptApproval.resendStranded`). */
+export type Remark = { mark: number; scope?: string };
 
 /**
- * The bytes the context of a prompt carrying lane row `id` alone would add now, read without
- * claiming a renewed conversation's reason or telling a kept report. A task with no runtime opens
- * a new conversation, which hears the directions; a review assignment counts as last served.
+ * The frame bytes on its computer's link of the prompt that would carry lane row `id` alone now:
+ * its line under `remark` when given, a started task in the backlog's lead, a renewed
+ * conversation's reason, a report the last turn kept, the directions, the other pending requests,
+ * the review assignment and the home's summary rule, framed as `Connection.ask` frames it with its
+ * request id at its longest. Read without claiming, telling or writing anything. A task with no
+ * runtime opens a new conversation, which hears the directions; a review assignment counts as
+ * last served. `bare` weighs the line alone, with nothing a prompt adds beside it and the
+ * shortest summary rule.
  */
-export function addedContextBytes(core: CrewCore, taskId: string, id: number): number {
+export function candidateFrameBytes(
+  core: CrewCore,
+  taskId: string,
+  id: number,
+  { remark, bare = false }: { remark?: Remark; bare?: boolean } = {},
+): number {
+  const row = core.options.inbox.get(id);
+  if (!row) return 0;
+  const facts =
+    remark && row.facts ? remarkGuidance(row.facts, remark.mark, remark.scope) : row.facts;
+  const lines = laneTurnText([{ ...row, facts }]);
+  const refs = rowAttachments([row]);
+  // Base64 data is written into JSON as it is, so each picture adds its encoded length to an
+  // order whose own pictures carry no data.
+  const pictures = refs.reduce((sum, ref) => sum + Math.ceil(ref.bytes / 3) * 4, 0);
+  const images = refs.map((ref) => ({ mimeType: ref.mimeType, data: "" }));
+  const frame = (text: string, order: readonly number[], rule: SessionCompaction) =>
+    orderFrameBytes(
+      "inf:session:prompt",
+      promptOrderArgs(
+        // The order's name as `laneOrder` writes it, its random part as long.
+        `rows:${order.join(",")}:00000000`,
+        taskId,
+        text,
+        images,
+        rule,
+      ),
+    ) + pictures;
+  // The shortest rule any summary setting writes: "Each model's limit" names nothing.
+  if (bare) return frame(lines, [id], {});
   const task = core.tasks.get(taskId);
   const leading = core.options.inbox
     .pending(taskId, core.now(), { maxAttempts: INBOX_ATTEMPT_MAX })
-    .filter((row) => row.facts?.kind === "conversation-restart" && row.id !== id);
+    .filter((other) => other.facts?.kind === "conversation-restart" && other.id !== id);
   const report = core.options.tasks.turns.keptReport(taskId);
-  const row = core.options.inbox.get(id);
-  const lane = row ? laneTurnText([row]) : "";
+  const lane = core.facts.inBacklog(taskId) ? `${BACKLOG_STEER_LINE}\n\n${lines}` : lines;
+  const ids = [...leading.map((other) => other.id), id];
   const { served } = composePrompt(
     core,
     taskId,
@@ -86,13 +134,32 @@ export function addedContextBytes(core: CrewCore, taskId: string, id: number): n
         : {}),
       lane,
       laneIds: [id],
-      ids: [...leading.map((row) => row.id), id],
+      ids,
       directions: directionsFor(core, taskId, task),
       assignment: task?.servedAssignment,
     },
     true,
   );
-  return contextBytes(served, lane);
+  return frame(served, ids, summaryRule(core));
+}
+
+/** The summary rule a crewmate's prompt carries now, as its session's spec reads it (`CrewSessions`). */
+function summaryRule(core: CrewCore): SessionCompaction {
+  const point = core.options.summaryPoint;
+  return point ? summaryCompaction(point()) : SESSION_COMPACTION;
+}
+
+/**
+ * What a link's refusal of lane row `id` says for good (`refused`): `bare` when its line alone
+ * passes every framed link's limit, `context` when it passed only with what its prompt carried
+ * beside it, undefined when no link refused it.
+ */
+export function refusedKind(core: CrewCore, taskId: string, id: number): GuidanceUnfit | undefined {
+  const row = core.options.inbox.get(id);
+  if (guidanceOf(row?.facts)?.refused === undefined) return undefined;
+  return candidateFrameBytes(core, taskId, id, { bare: true }) > CONNECTION_MAX_FRAME_BYTES
+    ? "bare"
+    : "context";
 }
 
 /** What another writer already answered of the thread replies these rows carry. */

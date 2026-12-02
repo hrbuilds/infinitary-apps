@@ -698,13 +698,16 @@ export class CrewSteer {
         // then names this message's row among those it leads, which wait until the crewmate
         // reads it (`CrewFacts.deliverableRows`).
         const putBack: number[] = [];
+        // The requests this message cancels are gone before the rows it puts back are weighed:
+        // their block no longer rides a prompt beside those rows (`CrewFacts.guidanceUnfit`).
+        for (const id of response?.cancel ?? []) this.core.options.inbox.cancelResponse(id);
         if (given.actor === "firstmate") {
           this.core.settling.approvals.resendStranded(taskId, (row, mark, scope) => {
             const kept = this.core.options.inbox.get(row);
             if (!kept?.facts) return "gone";
             // A row its task's link refused stays set aside, and holding, until it would fit:
             // sent there unchanged it is only refused again (`CrewFacts.guidanceUnfit`).
-            if (this.core.facts.guidanceUnfit(taskId, row) !== undefined)
+            if (this.core.facts.guidanceUnfit(taskId, row, { mark, scope }) !== undefined)
               return kept.escalatedAt !== null ? "kept" : "gone";
             const back = this.core.options.inbox.putBack(row, {
               facts: markRefused(remarkGuidance(kept.facts, mark, scope), undefined),
@@ -767,7 +770,6 @@ export class CrewSteer {
         message = renderWake(marked);
         durable = withPictures(marked);
       }
-      for (const id of response?.cancel ?? []) this.core.options.inbox.cancelResponse(id);
       if (response?.cancel?.length) {
         durable = {
           facts: {
@@ -864,7 +866,7 @@ export class CrewSteer {
             // A conversation that did not open there again: it goes back unspent.
             if (caught instanceof NotOpenThere) this.core.options.inbox.reparkUndelivered([id]);
             else if (caught instanceof OrderTooLongError)
-              this.core.watch.releaseTooLong(taskId, [id], caught, 0);
+              this.core.watch.releaseTooLong([id], caught);
             else this.core.options.inbox.release([id]);
             this.recordSteer(taskId, message, source, "recorded-retrying", id);
             return "recorded-retrying";

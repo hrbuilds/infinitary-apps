@@ -5,7 +5,7 @@ Its review asked what a kept merge approval does when the captain's marked guida
 
 What the first mate is now told:
 
-- The `guidance-set-aside` wake, when the set-aside guidance carried the captain's words under their kept merge approval, adds one sentence: that merge waits until the task's crewmate reads them, and the first mate's next `steer_crewmate` message to the task puts them back on its lane ahead of that message, so it sends one once the task can take messages, and never sends those words itself.
+- The `guidance-set-aside` wake, when the set-aside guidance carried the captain's words under their kept merge approval, adds one sentence: that merge waits until the task's crewmate reads them, and the first mate's next `steer_crewmate` message to the task puts back on its lane, ahead of that message, those its computer can take by the time it goes, so it sends one once the task can take messages, and never sends those words itself.
 
 - When some of those words, pictures included, are longer alone than one order to a computer that runs work can carry, the same wake adds that the first mate's message leaves them set aside while the task runs on such a computer, and that it can `move_task` the task to this computer, whose orders have no such limit, before that message or tell the captain their kept merge waits on words such a computer cannot take.
 
