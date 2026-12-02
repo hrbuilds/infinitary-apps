@@ -719,10 +719,11 @@ export class KeptApproval {
 
   /**
    * What of the captain's guidance holds `authorization`, the task's kept merge, naming whether a
-   * row set aside would still not fit its task's link as things stand now (`guidanceFits`).
+   * row set aside would still not fit its task's link as things stand now, and why
+   * (`guidanceUnfit`).
    */
   guidanceHoldOf(taskId: string, authorization: MergeAuthorization | undefined): GuidanceHold {
-    return guidanceHold(authorization, (row) => this.host.guidanceFits?.(taskId, row) === false);
+    return guidanceHold(authorization, (row) => this.host.guidanceUnfit?.(taskId, row));
   }
 
   /**
@@ -849,7 +850,7 @@ export class KeptApproval {
           ? `the captain's guidance (mark ${hold.pending}) waits for its crewmate to declare its impact`
           : hold.setAside !== undefined
             ? // i18n-exempt: served in the merge answer, stays English
-              `the captain's guidance (mark ${hold.setAside}) was set aside before its crewmate read it, and waits for the first mate's next message to put it back on its lane${hold.unfit ? "; words of it too long for one order to the computer the task runs on stay set aside until they fit there, or until the task runs on this computer" : ""}`
+              `the captain's guidance (mark ${hold.setAside}) was set aside before its crewmate read it, and waits for the first mate's next message to put it back on its lane${hold.unfit === "bare" ? "; words of it longer than one order to a computer that runs work can carry stay set aside until the task runs on this computer" : hold.unfit === "context" ? "; words of it too long for one order with the context the task's prompt would carry now stay set aside until that context is shorter, or until the task runs on this computer" : ""}`
             : undefined;
       },
       // The host's own merge queue took this version under this approval:

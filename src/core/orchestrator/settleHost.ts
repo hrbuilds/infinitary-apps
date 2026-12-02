@@ -18,7 +18,7 @@ import type { WorkspaceService } from "../workspace/workspaceService";
 import type { AskEnding } from "./askEnding";
 import type { MergeBoundary, MergeGuard, PrOutcome } from "./changeMerge";
 import type { MergedStory } from "./mergedStory";
-import type { TypedWake } from "./wakes";
+import type { GuidanceUnfit, TypedWake } from "./wakes";
 
 /**
  * A settle attempt's result: whether it happened, and the text to show,
@@ -135,8 +135,8 @@ export type SettleServiceHost = {
   now: () => number;
   tasks: TaskService;
   inbox: InboxStore;
-  /** Whether lane row `row` would fit its task's link now (`CrewFacts.guidanceFits`). */
-  guidanceFits?: (taskId: string, row: number) => boolean;
+  /** Why lane row `row` would not fit its task's link now, if it would not (`CrewFacts.guidanceUnfit`). */
+  guidanceUnfit?: (taskId: string, row: number) => GuidanceUnfit | undefined;
   workspace: WorkspaceService;
   repos: RepoRegistry;
   cards: SettleCards;

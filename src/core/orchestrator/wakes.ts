@@ -159,10 +159,10 @@ type CarrierFacts =
       leads?: number[];
       /**
        * Its computer's link refused an order carrying this row alone as longer than one frame
-       * (`CrewWatch.releaseTooLong`): by `over` bytes, with `beside` bytes of pending answer
-       * requests listed beside it. Only a send `over` bytes shorter can fit, so the row goes back
-       * to a framed link only once that many fewer bytes of requests would ride beside it
-       * (`CrewFacts.guidanceFits`).
+       * (`CrewWatch.releaseTooLong`): by `over` bytes, `context` of them the prompt's context
+       * added to its line. Only a send `over` bytes shorter can fit, so the row goes back to a
+       * framed link only once its prompt's context would be that much shorter, and never when
+       * `over` passes `context` (`CrewFacts.guidanceUnfit`).
        */
       refused?: GuidanceRefusal;
     };
@@ -572,7 +572,18 @@ export function remarkGuidance(
 }
 
 /** How far past one frame its computer's link found an order carrying one lane row alone. */
-export type GuidanceRefusal = { over: number; beside: number };
+export type GuidanceRefusal = { over: number; context: number };
+
+/**
+ * Why a refused row cannot go now (`CrewFacts.guidanceUnfit`): its line alone passes every
+ * framed link's limit, or its prompt's context is still too long beside it.
+ */
+export type GuidanceUnfit = "bare" | "context";
+
+/** The reason a set of rows tells: one whose line alone passes the frame outranks the rest. */
+export function unfitOf(kinds: readonly (GuidanceUnfit | undefined)[]): GuidanceUnfit | undefined {
+  return kinds.includes("bare") ? "bare" : kinds.includes("context") ? "context" : undefined;
+}
 
 /** A lane row's message with its link's refusal (`refused`), or with none. */
 export function markRefused(facts: WakeFacts, refused: GuidanceRefusal | undefined): WakeFacts {

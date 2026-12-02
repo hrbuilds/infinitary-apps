@@ -50,15 +50,19 @@ export function capWithOverflow(
     keep?: "head" | "tail";
     force?: boolean;
     onFile?: (path: string) => void;
+    /** Return the text as long as the capped one would be, writing no file. */
+    measure?: boolean;
   } = {},
 ): string {
   const { limit = MESSAGE_EXCERPT_LIMIT, keep = "head" } = opts;
   if (text.length <= limit && !opts.force) return text;
   const dir = dirFor();
-  mkdirSync(dir, { recursive: true });
-  const file = join(dir, `${tag}-${randomUUID().slice(0, 8)}.txt`);
-  writeFileSync(file, text, { encoding: "utf8", mode: 0o600 });
-  opts.onFile?.(file);
+  const file = join(dir, `${tag}-${opts.measure ? "00000000" : randomUUID().slice(0, 8)}.txt`);
+  if (!opts.measure) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(file, text, { encoding: "utf8", mode: 0o600 });
+    opts.onFile?.(file);
+  }
   const omitted = Math.max(0, text.length - limit);
   return keep === "tail"
     ? `[truncated ${omitted} earlier characters; full text: ${file}]\n${cutTextEnd(text, limit).trimStart()}`

@@ -11,7 +11,7 @@ import type { RepetitionNotice, RepetitionOutcome } from "@shared/toolCompletion
 import { updateResumedWords } from "@shared/updateWords";
 import { type CrewmateRestart, crewmateRestartText } from "./crewSession";
 import { keptReportWords, sameAccountWords } from "./outageWakes";
-import type { KindWords, TypedWake, WakeTask } from "./wakes";
+import type { GuidanceUnfit, KindWords, TypedWake, WakeTask } from "./wakes";
 
 export type TurnFacts =
   | {
@@ -64,8 +64,8 @@ export type TurnFacts =
       excerpt: string;
       /** The newest captain's guidance mark among it, which holds the kept merge until it goes back on the lane. */
       stranded?: number;
-      /** Some of those words are too long for any order to the computer the task runs on. */
-      unfit?: true;
+      /** Why some of those words were too long for one order to the computer the task runs on. */
+      unfit?: GuidanceUnfit;
     }
   | {
       /** The quiet watchdog: a streaming turn with no events for this many minutes. */
@@ -299,7 +299,7 @@ export const TURN_WORDS: KindWords<TurnFacts> = {
     `[fm-op] task ${facts.task.id} "${facts.task.title}" failed: ${facts.error}`,
   "guidance-set-aside": (facts) =>
     // i18n-exempt: a wake served to the first mate, not shown to a person
-    `[fm-op] guidance for task ${facts.task.id} "${facts.task.title}" could not be delivered after ${facts.attempts} attempts and was set aside: ${facts.excerpt}.${facts.stranded !== undefined ? ` It carried the captain's words under their kept merge approval, so that merge waits until the task's crewmate reads them: your next steer_crewmate message to this task puts them back on its lane ahead of your message, so send it once the task can take messages again, and never send those words yourself.${facts.unfit ? " Some of them are too long for one order to the computer the task runs on beside the pending answers its prompt would list, so your message leaves them set aside until they fit there, as they do once those answers come: move_task it to this computer, whose orders have no such limit, before that message, or tell the captain their kept merge waits on words that computer cannot take." : ""}` : ""} You can interrupt the task or spawn a follow-up.`,
+    `[fm-op] guidance for task ${facts.task.id} "${facts.task.title}" could not be delivered after ${facts.attempts} attempts and was set aside: ${facts.excerpt}.${facts.stranded !== undefined ? ` It carried the captain's words under their kept merge approval, so that merge waits until the task's crewmate reads them: your next steer_crewmate message to this task puts them back on its lane ahead of your message, so send it once the task can take messages again, and never send those words yourself.${facts.unfit === "bare" ? " Some of them, alone, are longer than one order to a computer that runs work can carry, so your message leaves them set aside while the task runs on such a computer: move_task it to this computer, whose orders have no such limit, before that message, or tell the captain their kept merge waits on words such a computer cannot take." : facts.unfit === "context" ? " Some of them were too long for one order to the computer the task runs on with the context its prompt carried, such as pending answers listed beside them: your message puts back only those that fit by the time it goes, as they do once that context is shorter, and leaves the rest set aside until they do; move_task it to this computer, whose orders have no such limit, if they must go before then." : ""}` : ""} You can interrupt the task or spawn a follow-up.`,
   "possible-repetition": (facts) =>
     `${POSSIBLE_REPETITION_OPENING}${facts.task.id} "${facts.task.title}": ${facts.notice.toolName} returned the same result ${facts.notice.count} times for the same arguments, and ${REPETITION_OUTCOME_WORDS[facts.notice.outcome]}. First/latest call references: ${JSON.stringify({ first: facts.notice.first, latest: facts.notice.latest })}. Elapsed: ${Math.max(0, facts.notice.latest.at - facts.notice.first.at)} ms. Latest available usage reading (not a total): ${JSON.stringify(facts.usage)}. Missing fields and cost are unknown, not zero. Inspect the task. Repeated tests, rereads and polling may be useful. Judge against the original task before steering or interrupting within its scope. This observation is not a loop verdict or an automatic stop.`,
   quiet: (facts) =>

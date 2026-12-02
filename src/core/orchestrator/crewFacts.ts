@@ -18,7 +18,7 @@ import {
 import { cutText } from "@shared/textCut";
 import { SESSION_IMAGES_MAX, SESSION_ORDER_ROOM } from "@shared/work";
 import { AttachmentUnavailableError, loadImages } from "../attachments";
-import { capWithOverflow, MESSAGE_EXCERPT_LIMIT } from "../overflow";
+import { capWithOverflow } from "../overflow";
 import type { CrewStatusEntry } from "../pi/crewTools";
 import { LOCAL_MACHINE_ID } from "../session/session";
 import { INBOX_ATTEMPT_MAX, INBOX_PENDING_LIMIT, type InboxRow } from "../storage/inboxStore";
@@ -37,6 +37,7 @@ import { premiumRetryPossible } from "./holds";
 import type { AccountServeability } from "./idleLadder";
 import { blockedText, gateText } from "./intake";
 import type { PersonalBriefFacts } from "./intentBrief";
+import { addedContextBytes } from "./promptContext";
 import { reviewCoversHead, reviewPassesUnpushed } from "./reviewCarry";
 import { guidanceMarkOf, guidanceOf, laneTurnText, rowAttachments } from "./wakes";
 import { deliverableOf } from "./workShape";
@@ -225,30 +226,18 @@ export class CrewFacts {
   }
 
   /**
-   * The bytes the pending answer requests listed beside rows `ids` add to a prompt's frame, at
-   * most the excerpt `CrewTurns.runTurn` caps them to: measured the same way when the link refuses
-   * a row and when the row is weighed again (`guidanceFits`).
+   * Why lane row `id` cannot go to its task's session now, or undefined when it can: a framed
+   * link refused it (`refused`) and a session on this Mac has no frame. `bare` when the row's line
+   * alone passed the frame, which every link that runs work frames alike, and `context` while its
+   * prompt's context now (`addedContextBytes`) would not be `over` bytes shorter than it was.
    */
-  besideBytes(taskId: string, ids: readonly number[]): number {
-    const listed = this.pendingRequestsBeside(taskId, ids)
-      .map((request) => `${request.id}: ${request.body}`)
-      .join("\n\n");
-    if (!listed) return 0;
-    const kept =
-      listed.length <= MESSAGE_EXCERPT_LIMIT ? listed : cutText(listed, MESSAGE_EXCERPT_LIMIT);
-    return Buffer.byteLength(JSON.stringify(kept), "utf8");
-  }
-
-  /**
-   * Whether lane row `id` can go to its task's session now: a session on this Mac has no frame,
-   * and a framed link refused it (`refused`) only by fewer bytes than the requests listed beside
-   * it then outweigh those listed now. Every link frames orders alike, so a move to another
-   * computer that runs work changes nothing.
-   */
-  guidanceFits(taskId: string, id: number): boolean {
+  guidanceUnfit(taskId: string, id: number): "bare" | "context" | undefined {
     const refused = guidanceOf(this.core.options.inbox.get(id)?.facts)?.refused;
-    if (!refused || this.machineOf(taskId) === LOCAL_MACHINE_ID) return true;
-    return refused.beside - this.besideBytes(taskId, [id]) >= refused.over;
+    if (!refused || this.machineOf(taskId) === LOCAL_MACHINE_ID) return undefined;
+    if (refused.over > refused.context) return "bare";
+    return addedContextBytes(this.core, taskId, id) <= refused.context - refused.over
+      ? undefined
+      : "context";
   }
 
   /**

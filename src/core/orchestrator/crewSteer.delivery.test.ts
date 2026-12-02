@@ -35,6 +35,7 @@ import { PlacedSession, type PlacedSessionLink } from "../placed/placedSession";
 import { FIRSTMATE_RECIPIENT, INBOX_ATTEMPT_MAX, type InboxRow } from "../storage/inboxStore";
 import { entryNote } from "../tasks/crewTranscript";
 import { declareMergeGuidance, keptNote, outstandingGuidance } from "./mergeAuthorization";
+import { PENDING_RESPONSES_END, PENDING_RESPONSES_OPENING } from "./reportWakes";
 import {
   guidanceMarkOf,
   guidanceOf,
@@ -635,15 +636,17 @@ describe("one delivery from a crewmate's lane", () => {
       over:
         (frames.filter((frame) => frame.text.includes("Big message.")).at(-1)?.bytes ?? 0) -
         CONNECTION_MAX_FRAME_BYTES,
-      beside: 0,
+      context: 0,
     });
-    expect(held()).toContain("too long for one order to the computer the task runs on");
+    expect(held()).toContain("longer than one order to a computer that runs work can carry");
     const wakes = h.inbox
       .allFor(FIRSTMATE_RECIPIENT)
       .filter((row) => row.facts?.kind === "guidance-set-aside")
       .map(renderWake);
     expect(wakes).toHaveLength(1);
-    expect(wakes[0]).toContain("move_task");
+    // Its line alone passes the frame: the wake says no shorter context makes it fit.
+    expect(wakes[0]).toContain("alone, are longer than one order to a computer that runs work");
+    expect(wakes[0]).not.toContain("once that context is shorter");
     expect(wakes[0]).not.toContain("a".repeat(100_000));
 
     // Set aside, it holds no captain's line back, and declaring that line leaves the merge held.
@@ -709,8 +712,9 @@ describe("one delivery from a crewmate's lane", () => {
   // prompt, so the lane keeps the refusal on the row, by how much and with what beside it. The app
   // quits after the third refusal and the sweep at the next launch, with no runtime, sets the row
   // aside: it still holds the kept merge, and the wake and the hold say it waits until it fits.
-  // The first mate's next message leaves it set aside, its attempts unspent, while nothing changed;
-  // once the question beside it is answered, the message after puts it back on the same computer.
+  // The first mate's next message leaves it set aside, its attempts unspent, while nothing changed.
+  // The link refused it by less than the whole pending-requests block, heading and end included,
+  // so once the requests beside it are cancelled the message after puts it back on the same computer.
   it("keeps a message its computer refused with the prompt's context set aside across a restart until it fits", async () => {
     initOverflowDir(scratchDir("infinitary-crew-delivery-overflow-"));
     const h = await running({ folders: () => undefined, takesResponses: () => true });
@@ -770,7 +774,7 @@ describe("one delivery from a crewmate's lane", () => {
       Date.now(),
     );
 
-    const fill = CONNECTION_MAX_FRAME_BYTES - 2048 - probeBare + "Probe.".length;
+    const fill = CONNECTION_MAX_FRAME_BYTES - 16 - probeBare + "Probe.".length;
     await relay(`Big message. ${"a".repeat(fill - "Big message. ".length)}`);
     await vi.waitFor(() => expect(frames).toHaveLength(2));
     await tick();
@@ -790,7 +794,12 @@ describe("one delivery from a crewmate's lane", () => {
       (frames.filter((frame) => frame.text.includes("Big message.")).at(-1)?.bytes ?? 0) -
         CONNECTION_MAX_FRAME_BYTES,
     );
-    expect(refused?.beside).toBeGreaterThan(refused?.over ?? Number.POSITIVE_INFINITY);
+    // Over by more than the requests' own words: only the block's heading and end make room.
+    if (!refused) throw new Error("the refusal was not kept");
+    expect(refused.context - refused.over).toBeGreaterThanOrEqual(0);
+    expect(refused.context - refused.over).toBeLessThan(
+      Buffer.byteLength(PENDING_RESPONSES_OPENING + PENDING_RESPONSES_END),
+    );
     await h.supervisor.disposeAll();
 
     const boot = fakeCrewmate();
@@ -829,14 +838,15 @@ describe("one delivery from a crewmate's lane", () => {
       .filter((row) => row.facts?.kind === "guidance-set-aside")
       .map(renderWake);
     expect(wakes).toHaveLength(1);
-    expect(wakes[0]).toContain("move_task");
+    expect(wakes[0]).toContain("puts back only those that fit by the time it goes");
+    expect(wakes[0]).not.toContain("alone, are longer than one order");
     const authorization = () => {
       const kept = h.tasks.get(h.taskId)?.delivery?.mergeAuthorization;
       if (!kept) throw new Error("the kept merge approval ended");
       return kept;
     };
     const held = () => fresh.settling.approvals.guardOf(h.taskId, authorization(), true).held?.();
-    expect(held()).toContain("too long for one order to the computer the task runs on");
+    expect(held()).toContain("too long for one order with the context");
     // The first mate's line on the kept merge's wait names the same way on.
     expect(
       keptNote(
@@ -861,14 +871,24 @@ describe("one delivery from a crewmate's lane", () => {
     boot.finishPrompt();
     await tick();
 
-    // Once the question beside it is answered it fits that computer: the next message puts it
-    // back there, and its prompt carries it whole, within one frame.
-    const asked = h.inbox
+    // Once the requests beside it are cancelled it fits that computer: the next message puts it
+    // back there, and its prompt carries it whole, within one frame. With one of them still
+    // pending, its block's heading and end alone keep the row past the frame.
+    const besideBig = h.inbox
       .pendingResponses(h.taskId)
-      .find((request) => request.body.includes("Did the meter count press 1,"));
-    if (!asked) throw new Error("the pending question is gone");
-    h.inbox.cancelResponse(asked.id);
+      .filter((request) => !request.body.includes("Big message."));
+    expect(besideBig).toHaveLength(2);
+    h.inbox.cancelResponse(besideBig[0]?.id ?? "");
+    expect(held()).toContain("too long for one order with the context");
+    h.inbox.cancelResponse(besideBig[1]?.id ?? "");
     expect(held()).not.toContain("too long");
+    // The wake queued before stays true read now: it names no move as needed.
+    expect(
+      h.inbox
+        .allFor(FIRSTMATE_RECIPIENT)
+        .filter((row) => row.facts?.kind === "guidance-set-aside")
+        .map(renderWake)[0],
+    ).toContain("puts back only those that fit by the time it goes");
     const sent = after.length;
     await fresh.steer.steerCrewmate(h.taskId, "Over to you.", "firstmate");
     await vi.waitFor(() =>

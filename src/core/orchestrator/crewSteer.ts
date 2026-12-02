@@ -703,8 +703,8 @@ export class CrewSteer {
             const kept = this.core.options.inbox.get(row);
             if (!kept?.facts) return "gone";
             // A row its task's link refused stays set aside, and holding, until it would fit:
-            // sent there unchanged it is only refused again (`CrewFacts.guidanceFits`).
-            if (!this.core.facts.guidanceFits(taskId, row))
+            // sent there unchanged it is only refused again (`CrewFacts.guidanceUnfit`).
+            if (this.core.facts.guidanceUnfit(taskId, row) !== undefined)
               return kept.escalatedAt !== null ? "kept" : "gone";
             const back = this.core.options.inbox.putBack(row, {
               facts: markRefused(remarkGuidance(kept.facts, mark, scope), undefined),
@@ -864,7 +864,7 @@ export class CrewSteer {
             // A conversation that did not open there again: it goes back unspent.
             if (caught instanceof NotOpenThere) this.core.options.inbox.reparkUndelivered([id]);
             else if (caught instanceof OrderTooLongError)
-              this.core.watch.releaseTooLong(taskId, [id], caught, true);
+              this.core.watch.releaseTooLong(taskId, [id], caught, 0);
             else this.core.options.inbox.release([id]);
             this.recordSteer(taskId, message, source, "recorded-retrying", id);
             return "recorded-retrying";

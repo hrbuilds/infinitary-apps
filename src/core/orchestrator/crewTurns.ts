@@ -16,7 +16,6 @@ import {
 import type { HandoverFile } from "@shared/work";
 import { ComputerBehindError } from "../connection/contractChanges";
 import { OrderTooLongError } from "../connection/orderFrame";
-import { renderDirections } from "../knowledge/directions";
 import { capWithOverflow } from "../overflow";
 import { crewmateHandoverDir } from "../paths";
 import { NotOpenThere } from "../placed/crewMachines";
@@ -31,7 +30,7 @@ import { gitFailure } from "../workspace/git";
 import type { DependencyInstall } from "../workspace/workspaceService";
 import { AccountRefusals } from "./accountRefusals";
 import type { CrewCore } from "./crewCore";
-import { handedDirections, servesDirections } from "./crewDirections";
+import { handedDirections } from "./crewDirections";
 import { isStandingNotice } from "./crewFacts";
 import { type MoveAsk, SUPERVISOR_STEER, type TaskRuntime } from "./crewRuntime";
 import { isSignInFailure, signInCardText, signInProvider } from "./crewSignIn";
@@ -42,11 +41,11 @@ import { JOB_BOUND_MS } from "./idleLadder";
 import { type BriefPart, briefText } from "./intentBrief";
 import { checkBackAsk, checkBackAskOnce } from "./jobWakes";
 import { outageFailedWake, stuckWake } from "./outageWakes";
+import { composePrompt, contextBytes, directionsFor } from "./promptContext";
 import { closingWords } from "./readerData";
 import { implausibleReport } from "./reportPlausibility";
 import { sortReport } from "./reportSort";
 import { ReportSorting, relayRecovery } from "./reportSorting";
-import { PENDING_RESPONSES_END, PENDING_RESPONSES_OPENING } from "./reportWakes";
 import { installText, ModelWaitError, NotAcceptedError, OpenedNothingError } from "./taskMoves";
 import { batchWakeKind, keptReportNote, laneTurnText, type TypedWake, wakeTakenBy } from "./wakes";
 
@@ -194,44 +193,6 @@ export class CrewTurns {
     await this.runTurn(task, briefText(brief), inboxIds, images);
   }
 
-  /** What another writer already answered of the thread replies these rows carry. */
-  private answeredWhileQueued(inboxIds: readonly number[]): string[] {
-    return inboxIds.flatMap((id) => {
-      const facts = this.core.options.inbox.get(id)?.facts;
-      if (facts?.kind !== "thread-reply" || facts.card.messageId === undefined) return [];
-      const line = this.core.cards.answeredByContributor(facts.card.id, facts.card.messageId);
-      if (!line?.contributor) return [];
-      return [
-        `On card "${facts.card.title}" (${facts.card.id}), ${line.contributor.label} already answered the captain's message ${facts.card.messageId} (message ${line.id}): "${line.text}" Do not answer it again; write on its thread only with something new, as a comment.`,
-      ];
-    });
-  }
-
-  /**
-   * The project's directions this turn carries, or undefined when its
-   * conversation already holds the current set or the task has no project.
-   * A conversation on a computer that cannot say it folded is served them
-   * on every turn (`CrewMachines.reportsFolds`).
-   */
-  private directionsFor(task: TaskRuntime): string | undefined {
-    const repoId = this.core.options.tasks.get(task.id)?.repoId;
-    if (!this.core.options.knowledge || !repoId) return undefined;
-    const block = renderDirections(
-      this.core.options.knowledge.directions.standing({
-        kind: "crewmate",
-        taskId: task.id,
-        repoId,
-      }),
-    );
-    if (!block) return undefined;
-    const machine = this.core.facts.machineOf(task.id);
-    const foldsHeard =
-      machine === LOCAL_MACHINE_ID || this.core.options.machines?.reportsFolds?.(machine) === true;
-    return servesDirections(task.directions, task.session?.sessionId, block, foldsHeard)
-      ? block
-      : undefined;
-  }
-
   /**
    * The note a turn opens with when the last turn called report and then
    * stopped before it ended clean (INF-3165, docs/inbox.md "A report a
@@ -265,32 +226,28 @@ export class CrewTurns {
     const kept = this.keptReportToTell(task);
     let laneText = text;
     let laneImages = images;
-    const compose = (directions?: string, assignment?: string) => {
-      let served = [leading.length > 0 ? laneTurnText(leading) : undefined, kept, laneText]
-        .filter((part) => part !== undefined)
-        .join("\n\n");
-      const lane = served.length;
-      // A captain question someone else answered while this steer waited is
-      // told now, so its answerer does not answer it twice ("Shared cards").
-      for (const answered of this.answeredWhileQueued(laneIds)) served += `\n\n${answered}`;
-      if (directions) served += `\n\n${directions}`;
-      // A request already in this prompt's guidance is served there once.
-      // Only other pending requests need the recovery-context snapshot.
-      const pendingResponses = this.core.facts.pendingRequestsBeside(task.id, ids);
-      if (pendingResponses.length)
-        served += `${PENDING_RESPONSES_OPENING}${task.key || task.id} after context loss):\n${capWithOverflow(pendingResponses.map((request) => `${request.id}: ${request.body}`).join("\n\n"), "pending-responses")}${PENDING_RESPONSES_END}`;
-      if (assignment)
-        served += `\n\nCurrent review assignment (supersedes earlier heads):\n${assignment}`;
-      return { served, lane };
-    };
+    const compose = (directions?: string, assignment?: string) =>
+      composePrompt(this.core, task.id, {
+        label: task.key || task.id,
+        ...(leading.length > 0 ? { leading: laneTurnText(leading) } : {}),
+        ...(kept !== undefined ? { kept } : {}),
+        lane: laneText,
+        laneIds,
+        ids,
+        directions,
+        assignment,
+      });
+    // What the prompt's context added to its frame, kept with a link's refusal of it.
+    let context = 0;
     try {
       // The one place a crewmate is told its project's directions: the
       // brief holds none, so a first turn carries them once, and a brief
       // served again to a new conversation carries no stale copy. A later
       // turn carries them only when its conversation does not hold the
       // current set (`crewDirections.ts`).
-      const directions = this.directionsFor(task);
+      const directions = directionsFor(this.core, task.id, task);
       const assignment = await this.core.refreshReview(task);
+      task.servedAssignment = assignment;
       let { served, lane } = compose(directions, assignment);
       // The rows it delivers name the turn, so a conversation on another
       // computer starts it once however often it is asked.
@@ -314,6 +271,7 @@ export class CrewTurns {
         ({ served, lane } = compose(directions, assignment));
         order = laneOrder(ids);
       }
+      context = contextBytes(served, laneText);
       // This computer is being updated: the turn never reaches its model,
       // and its rows go again once the update is over (`saveForUpdate`).
       if (this.core.updates.heldForUpdate(task.id)) {
@@ -379,7 +337,7 @@ export class CrewTurns {
         // its rows spend an attempt each time, as a refusal does, and are set aside after the
         // last one; the task stays open.
         task.lastTurnError ??= message;
-        task.lastTurnTooLong = caught;
+        task.lastTurnTooLong = { refusal: caught, context };
         this.turnComplete(task);
       } else if (isSignInFailure(task.session?.controlProfile, message)) {
         // A sign-in the provider refused as the turn started (Pi's "No API
@@ -864,7 +822,7 @@ export class CrewTurns {
                 : {},
         );
       } else if (tooLong) {
-        this.core.watch.releaseTooLong(task.id, inFlight, tooLong, false);
+        this.core.watch.releaseTooLong(task.id, inFlight, tooLong.refusal, tooLong.context);
       } else if (providerError) {
         this.core.options.inbox.release(inFlight);
       } else if (cutByUpdate) {

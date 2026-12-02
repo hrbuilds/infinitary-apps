@@ -7,11 +7,11 @@ What the first mate is now told:
 
 - The `guidance-set-aside` wake, when the set-aside guidance carried the captain's words under their kept merge approval, adds one sentence: that merge waits until the task's crewmate reads them, and the first mate's next `steer_crewmate` message to the task puts them back on its lane ahead of that message, so it sends one once the task can take messages, and never sends those words itself.
 
-- When some of those words, pictures included, are too long for one order to the computer the task runs on beside the pending answers its prompt would list, the same wake adds that the first mate's message leaves them set aside until they fit there, as they do once those answers come, and that it can `move_task` the task to this computer, whose orders have no such limit, first or tell the captain their kept merge waits on words that computer cannot take.
+- When some of those words, pictures included, are longer alone than one order to a computer that runs work can carry, the same wake adds that the first mate's message leaves them set aside while the task runs on such a computer, and that it can `move_task` the task to this computer, whose orders have no such limit, before that message or tell the captain their kept merge waits on words such a computer cannot take.
 
-- The kept-merge wait line for set-aside guidance (`keptNote`), in the same case, adds the same: those words stay set aside until they fit there, so it can `move_task` the task to this computer before its message or tell the captain.
+- When they were too long only with the context the task's prompt carried, such as pending answers listed beside them, the wake instead says the first mate's message puts back only those that fit by the time it goes, as they do once that context is shorter, and leaves the rest set aside until they do; it can `move_task` the task to this computer if they must go before then. The wake may be read after that context changed, so it names the condition rather than the fit when it was queued.
 
-- The merge answer's hold (`KeptApproval.guardOf`), in the same case, adds that those words stay set aside until they fit there, or until the task runs on this computer.
+- The kept-merge wait line for set-aside guidance (`keptNote`) and the merge answer's hold (`KeptApproval.guardOf`) read the current fit and say which of the two cases holds now, with the same ways on.
 
 Before, the host ended the approval in front and every queued approval, so the captain had to approve again.
 Now the approval stands and each set-aside row holds its merge, whatever later mark is declared, until the first mate's next message to the task puts that row back on the lane under a new mark, which holds the merge until the crewmate reads and declares it.

@@ -27,7 +27,7 @@ import type { TaskService } from "../tasks/taskService";
 import type { PrOutcome } from "./changeMerge";
 import { BATCH_SENT_BACK_WORDS } from "./deliveryWakes";
 import { publicationRepo } from "./publicationRepo";
-import type { WakeBody } from "./wakes";
+import { type GuidanceUnfit, unfitOf, type WakeBody } from "./wakes";
 
 /**
  * The captain's kept merge approval (FI3-304, docs/delivery-rigor.md "A
@@ -489,19 +489,20 @@ function pendingGuidance(authorization: MergeAuthorization): number | undefined 
  * can declare, and the newest the lane set aside before it was read, which only the first mate's
  * next message puts back on its lane.
  */
-export type GuidanceHold = { pending?: number; setAside?: number; unfit?: true };
+export type GuidanceHold = { pending?: number; setAside?: number; unfit?: GuidanceUnfit };
 
 export function guidanceHold(
   authorization: MergeAuthorization | undefined,
-  unfit: (row: number) => boolean = () => false,
+  unfit: (row: number) => GuidanceUnfit | undefined = () => undefined,
 ): GuidanceHold {
   if (!authorization) return {};
   const pending = pendingGuidance(authorization);
   const setAside = strandedGuidance(authorization);
+  const why = unfitOf((authorization.guidance?.stranded ?? []).map((entry) => unfit(entry.row)));
   return {
     ...(pending !== undefined ? { pending } : {}),
     ...(setAside !== undefined ? { setAside } : {}),
-    ...(authorization.guidance?.stranded?.some((entry) => unfit(entry.row)) ? { unfit: true } : {}),
+    ...(why !== undefined ? { unfit: why } : {}),
   };
 }
 
@@ -1135,7 +1136,7 @@ export function keptNote(
       return `${kept} Steer the crewmate to fix the cause without changing the approved work; the host tries again when its turn ends. ${declare}`;
     case "guidance": {
       // i18n-exempt: served to the first mate, never shown to a person
-      const setAside = `The captain's words at mark ${guidance.setAside} were set aside before the crewmate read them, so the merge also waits until your next steer_crewmate message to this task puts them back on its lane ahead of your message and the crewmate declares the new mark they then carry. Send it once the task can take messages again, and never send those words yourself.${guidance.unfit ? " Words among them too long for one order to the computer the task runs on stay set aside until they fit there, as they do once fewer pending answers would ride beside them: move_task it to this computer, whose orders have no such limit, before that message, or tell the captain their kept merge waits on words that computer cannot take." : ""}`;
+      const setAside = `The captain's words at mark ${guidance.setAside} were set aside before the crewmate read them, so the merge also waits until your next steer_crewmate message to this task puts them back on its lane ahead of your message and the crewmate declares the new mark they then carry. Send it once the task can take messages again, and never send those words yourself.${guidance.unfit === "bare" ? " Words among them, alone, are longer than one order to a computer that runs work can carry, so they stay set aside while the task runs on such a computer: move_task it to this computer, whose orders have no such limit, before that message, or tell the captain their kept merge waits on words such a computer cannot take." : guidance.unfit === "context" ? " Words among them are too long for one order to the computer the task runs on with the context its prompt would carry now, such as pending answers listed beside them, so they stay set aside until that context is shorter, as it is once those answers come; move_task it to this computer, whose orders have no such limit, if they must go before then." : ""}`;
       if (guidance.pending === undefined && guidance.setAside !== undefined)
         return `${kept} ${setAside}`;
       const sent = `${kept} The captain gave the crewmate new guidance after their click, and the merge holds until it declares that guidance's impact with check_change captainGuidance: none keeps the approval; changed-work ends it and it puts up a new merge card.`;
