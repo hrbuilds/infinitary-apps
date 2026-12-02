@@ -15,7 +15,7 @@ import {
   opensPullRequest,
   type RepoDelivery,
 } from "@shared/repos";
-import { SESSION_IMAGES_MAX, SESSION_ORDER_ROOM } from "@shared/sessionOrders";
+import { SESSION_ORDER_ROOM } from "@shared/sessionOrders";
 import { cutText } from "@shared/textCut";
 import { AttachmentUnavailableError, loadImages } from "../attachments";
 import { capWithOverflow } from "../overflow";
@@ -169,9 +169,9 @@ export class CrewFacts {
     // after the rows it put back (`afterLeaders`), since a newer mark can sort one of those rows
     // behind it. A due marked row past the pending selection's limit joins it, or higher marks
     // filling the selection would hold it forever.
-    // One delivery takes what one prompt or steer carries - the selection's limit of rows, and
-    // for a computer that runs work the pictures and bytes one frame of its link takes - as a
-    // prefix of that order, so what is left stays due behind what it follows.
+    // One delivery takes what one prompt or steer carries - the selection's limit of rows, the
+    // pictures one model request takes, and for a computer that runs work the bytes one frame of
+    // its link takes - as a prefix of that order, so what is left stays due behind what it follows.
     const marked = this.unreadMarks(taskId);
     const listed = new Set(pending.map((row) => row.id));
     const rows = [
@@ -202,18 +202,12 @@ export class CrewFacts {
       ),
     );
     const placed = this.machineOf(taskId) !== LOCAL_MACHINE_ID;
-    let pictures = 0;
     let bytes = 0;
     const fits = served.findIndex((row, at) => {
       if (at >= INBOX_PENDING_LIMIT) return true;
       if (!placed) return false;
-      const refs = rowAttachments([row]);
-      pictures += refs.length;
-      bytes += orderBytes(row, refs);
-      return (
-        at > 0 &&
-        (pictures > SESSION_IMAGES_MAX || bytes > CONNECTION_MAX_FRAME_BYTES - SESSION_ORDER_ROOM)
-      );
+      bytes += orderBytes(row, rowAttachments([row]));
+      return at > 0 && bytes > CONNECTION_MAX_FRAME_BYTES - SESSION_ORDER_ROOM;
     });
     // As many of those as one model request's pictures allow (`oneRequestOfRows`).
     return oneRequestOfRows(fits < 0 ? served : served.slice(0, fits));

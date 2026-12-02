@@ -823,7 +823,9 @@ export const LIMITS: Record<string, Record<string, LimitEntry>> = {
   },
   "src/shared/sessionOrders.ts": {
     // The count of pictures a computer that runs work takes in one prompt or steer, by its schema.
-    SESSION_IMAGES_MAX: physical("batched: the rest go in the next prompt or steer"),
+    SESSION_IMAGES_MAX: physical(
+      "never met: one model request takes four pictures (`oneRequestOfRows`); the rest go in the next",
+    ),
   },
   "src/shared/voice.ts": {
     VOICE_CLIP_MAX_SAMPLES: physical("never met: capture stops at 120 s; past it, refused as too long"),
