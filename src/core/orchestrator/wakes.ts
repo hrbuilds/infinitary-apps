@@ -158,11 +158,13 @@ type CarrierFacts =
        */
       leads?: number[];
       /**
-       * The computer whose link refused this row alone as longer than one order it carries
-       * (`CrewWatch.escalateTaskGuidance`): set aside, it goes back only once its task runs
-       * elsewhere.
+       * Its computer's link refused an order carrying this row alone as longer than one frame
+       * (`CrewWatch.releaseTooLong`): by `over` bytes, with `beside` bytes of pending answer
+       * requests listed beside it. Only a send `over` bytes shorter can fit, so the row goes back
+       * to a framed link only once that many fewer bytes of requests would ride beside it
+       * (`CrewFacts.guidanceFits`).
        */
-      unfit?: string;
+      refused?: GuidanceRefusal;
     };
 
 /**
@@ -532,13 +534,13 @@ export function guidanceMarkOf(facts: WakeFacts | undefined): number | undefined
 /** The guidance mark a lane row's message carries, with the approval scope it was numbered under. */
 export function guidanceOf(
   facts: WakeFacts | undefined,
-): { mark: number; scope?: string; leads?: number[]; unfit?: string } | undefined {
+): { mark: number; scope?: string; leads?: number[]; refused?: GuidanceRefusal } | undefined {
   if (facts?.kind === "kept-merge-guidance")
     return {
       mark: facts.mark,
       ...(facts.scope !== undefined ? { scope: facts.scope } : {}),
       ...(facts.leads !== undefined ? { leads: facts.leads } : {}),
-      ...(facts.unfit !== undefined ? { unfit: facts.unfit } : {}),
+      ...(facts.refused !== undefined ? { refused: facts.refused } : {}),
     };
   if (
     (facts?.kind === "attachments-kept" ||
@@ -569,10 +571,13 @@ export function remarkGuidance(
   }));
 }
 
-/** A lane row's message with the computer it is too long for (`unfit`), or with none. */
-export function markUnfit(facts: WakeFacts, device: string | undefined): WakeFacts {
-  return editMark(facts, ({ unfit: _unfit, ...marked }) =>
-    device !== undefined ? { ...marked, unfit: device } : marked,
+/** How far past one frame its computer's link found an order carrying one lane row alone. */
+export type GuidanceRefusal = { over: number; beside: number };
+
+/** A lane row's message with its link's refusal (`refused`), or with none. */
+export function markRefused(facts: WakeFacts, refused: GuidanceRefusal | undefined): WakeFacts {
+  return editMark(facts, ({ refused: _refused, ...marked }) =>
+    refused !== undefined ? { ...marked, refused } : marked,
   );
 }
 

@@ -18,7 +18,7 @@ import {
 import { cutText } from "@shared/textCut";
 import { SESSION_IMAGES_MAX, SESSION_ORDER_ROOM } from "@shared/work";
 import { AttachmentUnavailableError, loadImages } from "../attachments";
-import { capWithOverflow } from "../overflow";
+import { capWithOverflow, MESSAGE_EXCERPT_LIMIT } from "../overflow";
 import type { CrewStatusEntry } from "../pi/crewTools";
 import { LOCAL_MACHINE_ID } from "../session/session";
 import { INBOX_ATTEMPT_MAX, INBOX_PENDING_LIMIT, type InboxRow } from "../storage/inboxStore";
@@ -208,26 +208,47 @@ export class CrewFacts {
 
   /**
    * The task's pending answer requests a prompt carrying rows `ids` lists beside them: none of
-   * those rows' own, served in the prompt itself, and none whose own row has not reached the
-   * conversation yet and will carry it - one still on the lane, one waiting behind guidance the
-   * conversation has not taken (`markedBehind`), or one set aside holding the kept merge
-   * (`strandedRows`), which the first mate puts back.
+   * those rows' own, served in the prompt itself, and none whose own row the conversation has not
+   * taken - one still on the lane or set aside, whatever approval it held, or one waiting behind
+   * guidance the conversation has not taken (`markedBehind`): its row carries it once it goes.
    */
   pendingRequestsBeside(taskId: string, ids: readonly number[]): ResponseRequest[] {
-    const setAside = new Set(this.strandedRows(taskId).map((row) => row.id));
-    const coming = (id: number) => {
-      const row = this.core.options.inbox.get(id);
-      return row !== undefined && row.deliveredAt === null && row.escalatedAt === null;
-    };
+    const unread = (id: number) => this.core.options.inbox.get(id)?.deliveredAt === null;
     return this.core.options.inbox
       .pendingResponses(taskId)
       .filter(
         (request) =>
           !ids.includes(request.inboxId) &&
-          !setAside.has(request.inboxId) &&
-          !coming(request.inboxId) &&
+          !unread(request.inboxId) &&
           !this.markedBehind(taskId, request.inboxId),
       );
+  }
+
+  /**
+   * The bytes the pending answer requests listed beside rows `ids` add to a prompt's frame, at
+   * most the excerpt `CrewTurns.runTurn` caps them to: measured the same way when the link refuses
+   * a row and when the row is weighed again (`guidanceFits`).
+   */
+  besideBytes(taskId: string, ids: readonly number[]): number {
+    const listed = this.pendingRequestsBeside(taskId, ids)
+      .map((request) => `${request.id}: ${request.body}`)
+      .join("\n\n");
+    if (!listed) return 0;
+    const kept =
+      listed.length <= MESSAGE_EXCERPT_LIMIT ? listed : cutText(listed, MESSAGE_EXCERPT_LIMIT);
+    return Buffer.byteLength(JSON.stringify(kept), "utf8");
+  }
+
+  /**
+   * Whether lane row `id` can go to its task's session now: a session on this Mac has no frame,
+   * and a framed link refused it (`refused`) only by fewer bytes than the requests listed beside
+   * it then outweigh those listed now. Every link frames orders alike, so a move to another
+   * computer that runs work changes nothing.
+   */
+  guidanceFits(taskId: string, id: number): boolean {
+    const refused = guidanceOf(this.core.options.inbox.get(id)?.facts)?.refused;
+    if (!refused || this.machineOf(taskId) === LOCAL_MACHINE_ID) return true;
+    return refused.beside - this.besideBytes(taskId, [id]) >= refused.over;
   }
 
   /**

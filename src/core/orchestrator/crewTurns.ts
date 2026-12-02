@@ -379,7 +379,7 @@ export class CrewTurns {
         // its rows spend an attempt each time, as a refusal does, and are set aside after the
         // last one; the task stays open.
         task.lastTurnError ??= message;
-        task.lastTurnTooLong = true;
+        task.lastTurnTooLong = caught;
         this.turnComplete(task);
       } else if (isSignInFailure(task.session?.controlProfile, message)) {
         // A sign-in the provider refused as the turn started (Pi's "No API
@@ -741,7 +741,7 @@ export class CrewTurns {
     // wakes the task next opens another fresh conversation rather than
     // failing in this one again (`contextSpent`).
     const overflowed = providerError !== undefined && task.lastTurnContextOverflow === true;
-    const tooLong = providerError !== undefined && task.lastTurnTooLong === true;
+    const tooLong = providerError !== undefined ? task.lastTurnTooLong : undefined;
     // The words the stuck count compares a refusal by: the backend's typed
     // refusal of the conversation, whose words name a fresh message each
     // time, else a request refused as malformed, read from its words.
@@ -863,9 +863,10 @@ export class CrewTurns {
                 ? { refusal }
                 : {},
         );
+      } else if (tooLong) {
+        this.core.watch.releaseTooLong(task.id, inFlight, tooLong, false);
       } else if (providerError) {
         this.core.options.inbox.release(inFlight);
-        if (tooLong) this.core.watch.noteTooLong(task.id, inFlight);
       } else if (cutByUpdate) {
         // Cut before it ended there: its words go again, due once its
         // computer is back, with no attempt spent.

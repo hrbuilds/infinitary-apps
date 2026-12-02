@@ -2,6 +2,7 @@ import type { AttachmentRef, SentFile } from "@shared/attachments";
 import type { CutOff } from "@shared/authFailure";
 import type { KeptValidationInput } from "@shared/liveValidation";
 import type { InterruptEventData, SteerEventData } from "@shared/provenance";
+import type { OrderTooLongError } from "../connection/orderFrame";
 import type { OpenReads } from "../session/openReads";
 import type { BackgroundJobName, ModelSession } from "../session/session";
 import type { TaskRecord } from "../storage/taskRecords";
@@ -323,7 +324,7 @@ export type TaskRuntime = {
   /** `lastTurnError` is the model's context limit, as the backend typed it. */
   lastTurnContextOverflow?: true;
   /** `lastTurnError` is its computer's link refusing the prompt as longer than one frame. */
-  lastTurnTooLong?: true;
+  lastTurnTooLong?: OrderTooLongError;
   /** `lastTurnError` is the model refusing the conversation, as the backend typed it. */
   lastTurnRefused?: { category?: string };
   /** `lastTurnError` is a Claude Code policy that turned permission bypass off, as the backend typed it. */

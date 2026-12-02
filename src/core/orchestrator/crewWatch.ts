@@ -1,4 +1,5 @@
 import { resolve as resolvePath } from "node:path";
+import { CONNECTION_MAX_FRAME_BYTES } from "@shared/connection";
 import { reportSummary } from "@shared/feed";
 import { formatDurationShort } from "@shared/quotaSignals";
 import { cutText } from "@shared/textCut";
@@ -34,7 +35,7 @@ import {
   guidanceOf,
   laneText,
   laneTurnText,
-  markUnfit,
+  markRefused,
   renderWake,
   type WakeBody,
   withoutFiles,
@@ -493,8 +494,9 @@ export class CrewWatch {
       } catch (caught) {
         // A conversation that did not open there again: they go back unspent.
         if (caught instanceof NotOpenThere) this.core.options.inbox.reparkUndelivered(ids);
+        else if (caught instanceof OrderTooLongError)
+          this.releaseTooLong(taskId, ids, caught, true);
         else this.core.options.inbox.release(ids);
-        if (caught instanceof OrderTooLongError) this.noteTooLong(taskId, ids);
       }
       return;
     }
@@ -615,19 +617,31 @@ export class CrewWatch {
   }
 
   /**
-   * Its computer's link refused, as longer than one frame, an order carrying lane row `ids` alone,
-   * its context included: that computer cannot take the row as it stands, so a marked row keeps
-   * the computer (`unfit`), durably, for its set-aside and the first mate's next message
-   * (`CrewSteer`'s `putBack`). An order of several rows names none, since fewer can fit. Called
-   * once the rows are back on the lane.
+   * Its computer's link refused, as longer than one frame, an order carrying lane rows `ids`: they
+   * go back on the lane with an attempt spent, and a marked row the order carried alone keeps by
+   * how much (`refused`), with the bytes of pending requests listed beside it (none beside a
+   * steer), for its set-aside and the first mate's next message (`CrewFacts.guidanceFits`). An
+   * order of several rows records nothing, since fewer can fit. Both commit together, so a stop
+   * leaves no attempt spent without its refusal.
    */
-  noteTooLong(taskId: string, ids: readonly number[]): void {
-    const device = this.core.options.tasks.get(taskId)?.deviceId ?? undefined;
-    const row = ids.length === 1 ? this.core.options.inbox.get(ids[0] as number) : undefined;
-    if (device === undefined || !row?.facts || guidanceOf(row.facts) === undefined) return;
-    this.core.options.inbox.revise(row.id, {
-      facts: markUnfit(row.facts, device),
-      ...(row.ways ? { ways: row.ways } : {}),
+  releaseTooLong(
+    taskId: string,
+    ids: readonly number[],
+    refusal: OrderTooLongError,
+    steered: boolean,
+  ): void {
+    this.core.options.inbox.transaction(() => {
+      this.core.options.inbox.release([...ids]);
+      const row = ids.length === 1 ? this.core.options.inbox.get(ids[0] as number) : undefined;
+      if (!row?.facts || guidanceOf(row.facts) === undefined) return;
+      const refused = {
+        over: refusal.bytes - CONNECTION_MAX_FRAME_BYTES,
+        beside: steered ? 0 : this.core.facts.besideBytes(taskId, ids),
+      };
+      this.core.options.inbox.revise(row.id, {
+        facts: markRefused(row.facts, refused),
+        ...(row.ways ? { ways: row.ways } : {}),
+      });
     });
   }
 
@@ -641,14 +655,11 @@ export class CrewWatch {
     const title =
       this.core.tasks.get(taskId)?.title ?? this.core.options.tasks.get(taskId)?.title ?? taskId;
     const excerpt = capWithOverflow(laneText(rows.map(withoutFiles)), "escalate-guidance");
-    // A marked row its computer's link refused alone, context included (`noteTooLong`), keeps
-    // that computer while the task still runs there: the first mate's next message leaves it set
-    // aside rather than sending it to be refused again.
-    const device = this.core.options.tasks.get(taskId)?.deviceId ?? undefined;
-    const unfit = new Set(
-      rows
-        .filter((row) => device !== undefined && guidanceOf(row.facts)?.unfit === device)
-        .map((row) => row.id),
+    // A marked row its computer's link refused (`releaseTooLong`) and that would still not fit
+    // there: the first mate's next message leaves it set aside rather than sending it to be
+    // refused again (`CrewFacts.guidanceFits`).
+    const unfit = rows.some(
+      (row) => guidanceOf(row.facts) !== undefined && !this.core.facts.guidanceFits(taskId, row.id),
     );
     // Setting the rows aside, the hold they leave and the first mate's wake commit together, so a
     // stop between them leaves no row set aside without its hold or its wake.
@@ -659,7 +670,7 @@ export class CrewWatch {
       // declares can stand for words it never read, and the captain's click still stands.
       const marked = rows.flatMap((row) => {
         const mark = guidanceOf(row.facts);
-        return mark ? [{ row: row.id, ...mark, unfit: unfit.has(row.id) }] : [];
+        return mark ? [{ row: row.id, ...mark }] : [];
       });
       const stranded = this.core.settling.approvals.strandGuidance(taskId, marked);
       this.core.hooks().notifyOp(
@@ -670,7 +681,7 @@ export class CrewWatch {
             attempts: INBOX_ATTEMPT_MAX,
             excerpt,
             ...(stranded !== undefined ? { stranded } : {}),
-            ...(stranded !== undefined && unfit.size > 0 ? { unfit: true as const } : {}),
+            ...(stranded !== undefined && unfit ? { unfit: true as const } : {}),
           },
         },
         "agent",

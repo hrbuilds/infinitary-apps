@@ -20,6 +20,7 @@ import {
   carryUnsettled,
   endedAuthorization,
   FAILED_BATCH_NOTE,
+  type GuidanceHold,
   guidanceHold,
   type HostKindAt,
   outstandingGuidance,
@@ -717,6 +718,14 @@ export class KeptApproval {
   }
 
   /**
+   * What of the captain's guidance holds `authorization`, the task's kept merge, naming whether a
+   * row set aside would still not fit its task's link as things stand now (`guidanceFits`).
+   */
+  guidanceHoldOf(taskId: string, authorization: MergeAuthorization | undefined): GuidanceHold {
+    return guidanceHold(authorization, (row) => this.host.guidanceFits?.(taskId, row) === false);
+  }
+
+  /**
    * The lane set aside rows carrying the captain's marked guidance unread:
    * the approval stands, and each such row holds its merge, whatever later
    * mark is declared, until `resendStranded` puts it back on the lane. Only
@@ -727,7 +736,7 @@ export class KeptApproval {
    */
   strandGuidance(
     taskId: string,
-    rows: readonly { row: number; mark: number; scope?: string; unfit?: boolean }[],
+    rows: readonly { row: number; mark: number; scope?: string }[],
   ): number | undefined {
     const record = this.host.tasks.get(taskId);
     const authorization = standingAuthorization(record?.delivery);
@@ -743,14 +752,7 @@ export class KeptApproval {
     const kept = (guidance.stranded ?? []).filter(
       (entry) => !unread.some((row) => row.row === entry.row),
     );
-    const stranded = [
-      ...kept,
-      ...unread.map(({ row, mark, unfit }) => ({
-        row,
-        mark,
-        ...(unfit ? { unfit: true as const } : {}),
-      })),
-    ];
+    const stranded = [...kept, ...unread.map(({ row, mark }) => ({ row, mark }))];
     this.removeQueueMark(taskId, authorization);
     for (const item of authorization.queued ?? []) this.removeQueueMark(taskId, item);
     this.host.tasks.delivery.recordPermissionRecords(taskId, {
@@ -842,12 +844,12 @@ export class KeptApproval {
       // spending the approval, read right before the last look (FI3-662).
       held: () => {
         const now = standingAuthorization(this.host.tasks.get(taskId)?.delivery);
-        const hold = now?.id === authorization.id ? guidanceHold(now) : {};
+        const hold = now?.id === authorization.id ? this.guidanceHoldOf(taskId, now) : {};
         return hold.pending !== undefined
           ? `the captain's guidance (mark ${hold.pending}) waits for its crewmate to declare its impact`
           : hold.setAside !== undefined
             ? // i18n-exempt: served in the merge answer, stays English
-              `the captain's guidance (mark ${hold.setAside}) was set aside before its crewmate read it, and waits for the first mate's next message to put it back on its lane${hold.unfit ? "; words of it too long for the computer the task runs on stay set aside until the task runs on another computer" : ""}`
+              `the captain's guidance (mark ${hold.setAside}) was set aside before its crewmate read it, and waits for the first mate's next message to put it back on its lane${hold.unfit ? "; words of it too long for one order to the computer the task runs on stay set aside until they fit there, or until the task runs on this computer" : ""}`
             : undefined;
       },
       // The host's own merge queue took this version under this approval:

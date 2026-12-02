@@ -467,6 +467,7 @@ export class CrewSupervisor {
       now: this.now,
       tasks: options.tasks,
       inbox: options.inbox,
+      guidanceFits: (taskId, row) => this.facts.guidanceFits(taskId, row),
       workspace: options.workspace,
       repos: options.repos,
       cards: this.cards,

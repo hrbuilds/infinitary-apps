@@ -25,6 +25,7 @@ import {
   CrewLiveText,
   CrewTranscripts,
   diffOf,
+  entryNote,
   inputNote,
 } from "./crewTranscript";
 import { TaskProtocol } from "./taskProtocol";
@@ -404,14 +405,19 @@ describe("the Crewmate tab's transcript", () => {
   it("reads each same-text line at the session's own read of it, and one it never read as still waiting", () => {
     const { dir, transcripts } = setup();
     const text = renderWake(typedLine(""));
-    const pictured = (id: number, seconds: number, reads: string[]): TaskEvent => {
+    const pictured = (
+      id: number,
+      seconds: number,
+      reads: string[],
+      note: (entry: string) => string = (entry) => inputNote(text, entry),
+    ): TaskEvent => {
       const line = steer(id, seconds, typedLine(""), "crewmate-tab");
       return {
         ...line,
         data: {
           ...line.data,
           inboxId: 10 + id,
-          prompts: reads.map((entry) => inputNote(text, `id:${entry}`)),
+          prompts: reads.map((entry) => note(`id:${entry}`)),
           pictures: [
             {
               id: `5f0c2a8e-4b1d-4c3e-9a77-1d2e3f4a5b6${id}`,
@@ -467,6 +473,14 @@ describe("the Crewmate tab's transcript", () => {
     expect(read([pictured(1, 30, ["u31"])], [21, 31])).toEqual([
       { at: "u21", owner: undefined, queued: false },
       { at: "u31", owner: 1, queued: false },
+    ]);
+    // A prompt an earlier run of the app handed, read after its restart, is noted by its entry
+    // alone (`CrewSteer.adoptPrompt`): it reads there, and the same-text line not read waits.
+    expect(read([pictured(1, 20, []), pictured(2, 25, ["u41"], entryNote)], [21, 31, 41])).toEqual([
+      { at: "u21", owner: undefined, queued: false },
+      { at: "u31", owner: undefined, queued: false },
+      { at: "u41", owner: 2, queued: false },
+      { at: "1", owner: 1, queued: true },
     ]);
   });
 

@@ -17,7 +17,7 @@ import type { EndedUseReceipt } from "../secrets/requests";
 import { LOCAL_MACHINE_ID, type ModelSession, type SessionEvent } from "../session/session";
 import { withoutOutsideWords } from "../storage/outsideDataScrub";
 import type { TaskRecord } from "../storage/taskRecords";
-import { inputNote } from "../tasks/crewTranscript";
+import { entryNote, inputNote } from "../tasks/crewTranscript";
 import { TaskService } from "../tasks/taskService";
 import type { CrewCore } from "./crewCore";
 import type {
@@ -43,7 +43,7 @@ import {
   CAPTAIN_FILES_MISSING,
   guidanceOf,
   mapGuidance,
-  markUnfit,
+  markRefused,
   remarkGuidance,
   renderWake,
   replyWordsSpan,
@@ -702,13 +702,12 @@ export class CrewSteer {
           this.core.settling.approvals.resendStranded(taskId, (row, mark, scope) => {
             const kept = this.core.options.inbox.get(row);
             if (!kept?.facts) return "gone";
-            // A row too long for any order to the computer its task runs on stays set aside, and
-            // holding, until the task runs elsewhere: sent there again it is only refused again.
-            const unfit = guidanceOf(kept.facts)?.unfit;
-            if (unfit !== undefined && unfit === this.core.options.tasks.get(taskId)?.deviceId)
+            // A row its task's link refused stays set aside, and holding, until it would fit:
+            // sent there unchanged it is only refused again (`CrewFacts.guidanceFits`).
+            if (!this.core.facts.guidanceFits(taskId, row))
               return kept.escalatedAt !== null ? "kept" : "gone";
             const back = this.core.options.inbox.putBack(row, {
-              facts: markUnfit(remarkGuidance(kept.facts, mark, scope), undefined),
+              facts: markRefused(remarkGuidance(kept.facts, mark, scope), undefined),
               ...(kept.ways ? { ways: kept.ways } : {}),
             });
             if (back) {
@@ -864,8 +863,9 @@ export class CrewSteer {
           .catch((caught: unknown): SteerDelivery => {
             // A conversation that did not open there again: it goes back unspent.
             if (caught instanceof NotOpenThere) this.core.options.inbox.reparkUndelivered([id]);
+            else if (caught instanceof OrderTooLongError)
+              this.core.watch.releaseTooLong(taskId, [id], caught, true);
             else this.core.options.inbox.release([id]);
-            if (caught instanceof OrderTooLongError) this.core.watch.noteTooLong(taskId, [id]);
             this.recordSteer(taskId, message, source, "recorded-retrying", id);
             return "recorded-retrying";
           });
@@ -1028,7 +1028,7 @@ export class CrewSteer {
    * A prompt an earlier run of this app handed with order `order`, carrying lane rows `rows`, runs
    * there now that this one follows it: its kept guidance is noted delivered once the session's
    * read names that order, as a prompt handed here is (`CrewTurns.runTurn`). Its words are not
-   * known here, so the read claims no entry of the transcript.
+   * known here, so the read notes its rows by the saved entry it names (`entryNote`).
    */
   adoptPrompt(task: TaskRuntime, rows: readonly number[], order: string | undefined): void {
     if (!order || rows.length === 0 || task.handedInputs?.some((given) => given.order === order))
@@ -1060,11 +1060,17 @@ export class CrewSteer {
     if (!input) return;
     task.turn.noteHeard(input);
     input.taken?.();
-    if (input.adopted) {
+    // A prompt an earlier run handed has no words here: its read places it by its entry alone, and
+    // one that names none is left unplaced.
+    const note = input.adopted
+      ? event.entry !== undefined
+        ? entryNote(event.entry)
+        : undefined
+      : inputNote(input.text, event.entry);
+    if (note === undefined) {
       task.handedInputs = task.handedInputs?.filter((given) => given !== input);
       return;
     }
-    const note = inputNote(input.text, event.entry);
     // A steer recorded only once its session took it holds no event yet: noted then (`noteRead`).
     if (this.core.options.tasks.notePromptRows(task.id, input.rows, note) > 0)
       task.handedInputs = task.handedInputs?.filter((given) => given !== input);

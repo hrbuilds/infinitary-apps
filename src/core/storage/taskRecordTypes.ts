@@ -330,8 +330,8 @@ export type MergeAuthorization = {
    * under its own scope, so a new click never reads an older row's. `stranded` lists the lane rows the lane set aside
    * unread with their marks: each holds the merge, whatever later mark is
    * declared, until the first mate's next message puts it back on the lane
-   * under a new mark (`KeptApproval.resendStranded`); one `unfit` was refused as too long for
-   * the computer the task ran on, and stays set aside while it runs there. `from` is the last
+   * under a new mark (`KeptApproval.resendStranded`), or leaves it set aside while its row would
+   * still not fit its task's link (`CrewFacts.guidanceFits`). `from` is the last
    * mark the approvals before this one gave: a new click's marks go on past
    * it, so a mark the crewmate declares names one approval's guidance only,
    * and one at or below `from` declares nothing here.
@@ -342,7 +342,7 @@ export type MergeAuthorization = {
     at: number;
     scope?: string;
     from?: number;
-    stranded?: { row: number; mark: number; unfit?: true }[];
+    stranded?: { row: number; mark: number }[];
   };
   /** When the tick tries a timed wait again, and how many times it has. */
   retryAt?: number;

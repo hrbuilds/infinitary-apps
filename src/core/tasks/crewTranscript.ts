@@ -422,8 +422,8 @@ function sentLines(
   carriedKnown = false,
   held: readonly string[] = [],
 ): CrewLine[] {
-  // The steers its session's read of this very entry noted as carried (`inputNote`).
-  const notes = new Set(held.map((at) => inputNote(text, at)));
+  // The steers its session's read of this very entry noted as carried (`inputNote`, `entryNote`).
+  const notes = new Set(held.flatMap((at) => [inputNote(text, at), entryNote(at)]));
   const noted = carriedKnown
     ? []
     : steers.filter((steer) => readsOf(steer)?.some((note) => notes.has(note)));
@@ -533,6 +533,14 @@ function sentLines(
  */
 export function inputNote(text: string, entry: string | undefined): string {
   return `${promptDigest(text)}@${entry ?? "?"}`;
+}
+
+/**
+ * How a read is noted when only the entry that holds the input is known, not its words: a prompt an
+ * earlier run of the app handed (`CrewSteer.adoptPrompt`). The entry names one saved input.
+ */
+export function entryNote(entry: string): string {
+  return `*@${entry}`;
 }
 
 /** The reads noted on a steer recorded since reads were noted; none on an older one. */

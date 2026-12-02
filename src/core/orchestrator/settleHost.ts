@@ -135,6 +135,8 @@ export type SettleServiceHost = {
   now: () => number;
   tasks: TaskService;
   inbox: InboxStore;
+  /** Whether lane row `row` would fit its task's link now (`CrewFacts.guidanceFits`). */
+  guidanceFits?: (taskId: string, row: number) => boolean;
   workspace: WorkspaceService;
   repos: RepoRegistry;
   cards: SettleCards;

@@ -491,14 +491,17 @@ function pendingGuidance(authorization: MergeAuthorization): number | undefined 
  */
 export type GuidanceHold = { pending?: number; setAside?: number; unfit?: true };
 
-export function guidanceHold(authorization: MergeAuthorization | undefined): GuidanceHold {
+export function guidanceHold(
+  authorization: MergeAuthorization | undefined,
+  unfit: (row: number) => boolean = () => false,
+): GuidanceHold {
   if (!authorization) return {};
   const pending = pendingGuidance(authorization);
   const setAside = strandedGuidance(authorization);
   return {
     ...(pending !== undefined ? { pending } : {}),
     ...(setAside !== undefined ? { setAside } : {}),
-    ...(authorization.guidance?.stranded?.some((entry) => entry.unfit) ? { unfit: true } : {}),
+    ...(authorization.guidance?.stranded?.some((entry) => unfit(entry.row)) ? { unfit: true } : {}),
   };
 }
 
@@ -1132,7 +1135,7 @@ export function keptNote(
       return `${kept} Steer the crewmate to fix the cause without changing the approved work; the host tries again when its turn ends. ${declare}`;
     case "guidance": {
       // i18n-exempt: served to the first mate, never shown to a person
-      const setAside = `The captain's words at mark ${guidance.setAside} were set aside before the crewmate read them, so the merge also waits until your next steer_crewmate message to this task puts them back on its lane ahead of your message and the crewmate declares the new mark they then carry. Send it once the task can take messages again, and never send those words yourself.${guidance.unfit ? " Words among them too long for one order to the computer the task runs on stay set aside while it runs there: move_task it to another computer, such as this one, before that message, or tell the captain their kept merge waits on words that computer cannot take." : ""}`;
+      const setAside = `The captain's words at mark ${guidance.setAside} were set aside before the crewmate read them, so the merge also waits until your next steer_crewmate message to this task puts them back on its lane ahead of your message and the crewmate declares the new mark they then carry. Send it once the task can take messages again, and never send those words yourself.${guidance.unfit ? " Words among them too long for one order to the computer the task runs on stay set aside until they fit there, as they do once fewer pending answers would ride beside them: move_task it to this computer, whose orders have no such limit, before that message, or tell the captain their kept merge waits on words that computer cannot take." : ""}`;
       if (guidance.pending === undefined && guidance.setAside !== undefined)
         return `${kept} ${setAside}`;
       const sent = `${kept} The captain gave the crewmate new guidance after their click, and the merge holds until it declares that guidance's impact with check_change captainGuidance: none keeps the approval; changed-work ends it and it puts up a new merge card.`;
