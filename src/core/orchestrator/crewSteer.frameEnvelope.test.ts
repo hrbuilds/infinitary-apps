@@ -20,6 +20,7 @@ import {
 import {
   type Frame,
   framedPlaced,
+  homeCount,
   linkRoom,
   MINI,
   readFrame,
@@ -38,13 +39,12 @@ import { guidanceMarkOf, laneTurnText, renderWake } from "./wakes";
 fakeCrewTimersEachTest();
 
 describe("a refused line weighed by the envelope its computer's link gives an order now", () => {
-  // The home restarts while its link to the computer, two digits into its count, still stands: the
-  // task has no runtime when the first mate's next message comes, so nothing but that computer's
-  // own link says how the order would be framed (`CrewMachines.frameRoom`). Weighed as that link
-  // frames it, the row is no shorter than what it refused, so the message goes alone and leaves it
-  // set aside, untried; once a new link numbers its orders from one, the next message puts it back
-  // and the same computer takes it, read before its mark is declared.
-  it("weighs a set-aside relay by its computer's live link while the task has no runtime", async () => {
+  /**
+   * A running placed task whose home's connection has asked nine orders for other work, a
+   * standing approval, and a captain's relay its link refused three times a byte past the frame
+   * at that two-digit id, set aside and holding; then the home stops, so the task has no runtime.
+   */
+  async function setAsideCold() {
     initOverflowDir(scratchDir("infinitary-crew-delivery-overflow-"));
     const h = await running({ folders: () => undefined });
     h.tasks.placement.setDevice(h.taskId, MINI);
@@ -53,11 +53,10 @@ describe("a refused line weighed by the envelope its computer's link gives an or
     h.crewmate.finishPrompt();
     await tick();
     const frames: Frame[] = [];
-    through(h.crewmate, framedPlaced(h.taskId, frames, { firstId: 10 }));
+    through(h.crewmate, framedPlaced(h.taskId, frames, { home: homeCount(10) }));
     const relay = (words: string) =>
       h.supervisor.steer.steerCrewmate(h.taskId, words, "firstmate", { captainWords: true });
-    const tries = (words: string, among = frames) =>
-      among.filter((frame) => frame.text.includes(words)).length;
+    const tries = (words: string) => frames.filter((frame) => frame.text.includes(words)).length;
     const rowOf = (words: string) => {
       const row = [...h.inbox.allFor(h.taskId), ...h.inbox.inFlight(h.taskId)].find((each) =>
         laneTurnText([each]).includes(words),
@@ -97,16 +96,31 @@ describe("a refused line weighed by the envelope its computer's link gives an or
     expect(tries("Cold message.")).toBe(INBOX_ATTEMPT_MAX);
     const cold = rowOf("Cold message.");
     await h.supervisor.disposeAll();
+    const authorization = () => {
+      const kept = h.tasks.get(h.taskId)?.delivery?.mergeAuthorization;
+      if (!kept) throw new Error("the kept merge approval ended");
+      return kept;
+    };
+    return { h, cold, authorization };
+  }
 
-    const boot = fakeCrewmate();
-    const after: Frame[] = [];
-    through(boot, framedPlaced(h.taskId, after, { firstId: 10 }));
+  /**
+   * The home starting again over the same record: its crew opens `boot` for the task, through
+   * `open`, and reads how the task's computer's link would frame an order from the link `through`
+   * last gave `boot` (`CrewMachines.frameRoom`), none until one is given. The first sweep sets
+   * the spent row aside.
+   */
+  async function restart(
+    h: Awaited<ReturnType<typeof setAsideCold>>["h"],
+    boot: ReturnType<typeof fakeCrewmate>,
+    open: () => Promise<typeof boot> = async () => boot,
+  ) {
+    const opened = vi.fn(open);
     const factory = {
       backend: "claude" as const,
       controlProfile: CLAUDE_CONTROL_PROFILE,
-      open: async () => boot,
+      open: opened,
     };
-    const opened = vi.fn(async () => boot);
     const fresh = reboot(h, opened, {
       machines: workComputer(MINI, "Studio Mac mini", {
         frameRoom: linkRoom(boot),
@@ -125,36 +139,108 @@ describe("a refused line weighed by the envelope its computer's link gives an or
     vi.setSystemTime(Date.now() + 3_600_000);
     await fresh.watch.sweepTaskLane(h.taskId, Date.now());
     await tick();
+    return { fresh, opened };
+  }
+
+  // The home starts again with no runtime for the task, and its new connection has asked nine
+  // orders for other work before the first mate's next message, so nothing but that computer's
+  // link says how the order would be framed (`CrewMachines.frameRoom`). Weighed as that link
+  // frames it, the row is no shorter than what it refused, so the message goes alone and leaves it
+  // set aside, untried; the computer reconnecting keeps the home's count, so the next message
+  // leaves it too. Once the home starts again and its connection counts from one, the same row,
+  // unchanged, goes back and the same computer takes it at exactly the frame, read before its
+  // mark is declared.
+  it("weighs a set-aside relay by its computer's live link while the task has no runtime", async () => {
+    const { h, cold, authorization } = await setAsideCold();
+    const boot = fakeCrewmate();
+    const after: Frame[] = [];
+    const restarted = homeCount(10);
+    through(boot, framedPlaced(h.taskId, after, { home: restarted }));
+    const { fresh, opened } = await restart(h, boot);
     expect(h.inbox.get(cold.id)?.escalatedAt).not.toBeNull();
     expect(opened).not.toHaveBeenCalled();
-    const authorization = () => {
-      const kept = h.tasks.get(h.taskId)?.delivery?.mergeAuthorization;
-      if (!kept) throw new Error("the kept merge approval ended");
-      return kept;
-    };
     const held = () => fresh.settling.approvals.guardOf(h.taskId, authorization(), true).held?.();
+    const tries = (words: string, among = after) =>
+      among.filter((frame) => frame.text.includes(words)).length;
     // Weighed by the live link while no conversation is open, the order that would carry it is
     // past the frame, so the hold names that order rather than any work computer.
     expect(held()).toContain("too long for the order that would carry them now");
 
     await fresh.steer.steerCrewmate(h.taskId, "Any news?", "firstmate");
-    await vi.waitFor(() => expect(tries("Any news?", after)).toBe(1));
-    expect(tries("Cold message.", after)).toBe(0);
+    await vi.waitFor(() => expect(tries("Any news?")).toBe(1));
+    expect(tries("Cold message.")).toBe(0);
+    boot.finishPrompt();
+    await tick();
+
+    // The computer reconnects under the same home: its count goes on, so nothing is shorter.
+    through(boot, framedPlaced(h.taskId, after, { home: restarted }));
+    expect(held()).toContain("too long for the order that would carry them now");
+    await fresh.steer.steerCrewmate(h.taskId, "Are you there?", "firstmate");
+    await vi.waitFor(() => expect(tries("Are you there?")).toBe(1));
+    expect(tries("Cold message.")).toBe(0);
     expect(h.inbox.get(cold.id)?.escalatedAt).not.toBeNull();
     expect(h.inbox.get(cold.id)?.attempts).toBe(INBOX_ATTEMPT_MAX);
     expect(authorization().guidance?.stranded?.map((entry) => entry.row)).toEqual([cold.id]);
     boot.finishPrompt();
     await tick();
+    await fresh.disposeAll();
 
-    // A new connection numbers its orders from one: the same row, unchanged, fits it to the byte.
-    through(boot, framedPlaced(h.taskId, after, { firstId: 1 }));
-    expect(held()).not.toContain("too long for the order that would carry them now");
-    const sent = after.length;
-    await fresh.steer.steerCrewmate(h.taskId, "Over to you.", "firstmate");
-    await vi.waitFor(() => expect(tries("Cold message.", after.slice(sent))).toBe(1));
-    const back = after.slice(sent).find((frame) => frame.text.includes("Cold message."));
+    // The home starts again: its new connection counts from one, and the same row fits it.
+    const again = fakeCrewmate();
+    const last: Frame[] = [];
+    through(again, framedPlaced(h.taskId, last, { home: homeCount() }));
+    const second = await restart(h, again);
+    const heldNow = () =>
+      second.fresh.settling.approvals.guardOf(h.taskId, authorization(), true).held?.();
+    expect(heldNow()).not.toContain("too long for the order that would carry them now");
+    await second.fresh.steer.steerCrewmate(h.taskId, "Over to you.", "firstmate");
+    await vi.waitFor(() => expect(tries("Cold message.", last)).toBe(1));
+    const back = last.find((frame) => frame.text.includes("Cold message."));
     expect(back?.bytes).toBe(CONNECTION_MAX_FRAME_BYTES);
     const mark = guidanceMarkOf(h.inbox.get(cold.id)?.facts) ?? 0;
+    expect(heldNow()).toContain(`mark ${mark})`);
+    await readFrame(h, h.taskId, again, back, cold.id, "id:u9");
+    expect(
+      declareMergeGuidance(
+        h.tasks,
+        h.taskId,
+        { mark, impact: "none", evidence: "It asks for nothing new." },
+        Date.now(),
+      ).read,
+    ).toBe(true);
+    expect(outstandingGuidance(authorization())).toBeUndefined();
+    await second.fresh.disposeAll();
+  });
+
+  // While no link reaches the task's computer, nothing measured says the order that would carry
+  // the row is too long: it is weighed in the shortest envelope a link gives, so the refusal its
+  // old link made bars nothing and the first mate's next message puts the row back. The merge
+  // stays held under the row's new mark until the computer's link, made when the conversation
+  // opens, carries it and the crewmate's read of it is declared.
+  it("puts a set-aside relay back while no link reaches its computer, holding until read", async () => {
+    const { h, cold, authorization } = await setAsideCold();
+    const boot = fakeCrewmate();
+    const after: Frame[] = [];
+    const { fresh, opened } = await restart(h, boot, async () => {
+      through(boot, framedPlaced(h.taskId, after, { home: homeCount() }));
+      return boot;
+    });
+    expect(h.inbox.get(cold.id)?.escalatedAt).not.toBeNull();
+    const held = () => fresh.settling.approvals.guardOf(h.taskId, authorization(), true).held?.();
+    expect(held()).not.toContain("too long");
+    expect(held()).toContain(`mark ${guidanceMarkOf(cold.facts)})`);
+
+    await fresh.steer.steerCrewmate(h.taskId, "Over to you.", "firstmate");
+    await vi.waitFor(() =>
+      expect(after.filter((frame) => frame.text.includes("Cold message."))).toHaveLength(1),
+    );
+    expect(opened).toHaveBeenCalled();
+    const back = after.find((frame) => frame.text.includes("Cold message."));
+    expect(back?.bytes).toBe(CONNECTION_MAX_FRAME_BYTES);
+    const mark = guidanceMarkOf(h.inbox.get(cold.id)?.facts) ?? 0;
+    expect(mark).toBeGreaterThan(guidanceMarkOf(cold.facts) ?? 0);
+    // Carried is not read: the merge waits on the new mark until the read is declared.
+    expect(outstandingGuidance(authorization())).toBeDefined();
     expect(held()).toContain(`mark ${mark})`);
     await readFrame(h, h.taskId, boot, back, cold.id, "id:u9");
     expect(

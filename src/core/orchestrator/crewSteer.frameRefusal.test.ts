@@ -7,6 +7,7 @@
  * session's orders, the lane, the wakes and the kept merge's hold.
  */
 
+import { FIRST_SPELLING } from "@shared/codeNames";
 import { CONNECTION_MAX_FRAME_BYTES } from "@shared/connection";
 import type { SummaryPoint } from "@shared/summaryPoint";
 import { describe, expect, it, vi } from "vitest";
@@ -20,6 +21,7 @@ import {
 import {
   type Frame,
   framedPlaced,
+  homeCount,
   linkRoom,
   MINI,
   readFrame,
@@ -585,8 +587,9 @@ describe("a line its computer's link refused as longer than one frame", () => {
   // the shortest id. A relay one byte past the frame at such an id would fit the shortest id to
   // the byte, but `candidateFrameBytes` weighs it as the link frames orders now
   // (`CrewMachines.frameRoom`): the first mate's next message leaves it set aside without trying
-  // it again. A new connection to that computer starts its count again, so the same row, its
-  // context unshortened, then goes in a frame exactly at the limit, and its read is declared.
+  // it again. The count is the home's, so the computer reconnecting in the same spelling leaves
+  // the row as far past the frame; reconnecting in the older spelling, a byte shorter, the same
+  // row, its context unshortened, goes in a frame exactly at the limit, and its read is declared.
   it("keeps a relay its link refused at a two-digit id set aside until its order fits as the link frames it now", async () => {
     initOverflowDir(scratchDir("infinitary-crew-delivery-overflow-"));
     const point: SummaryPoint = "automatic";
@@ -606,9 +609,11 @@ describe("a line its computer's link refused as longer than one frame", () => {
     h.crewmate.finishPrompt();
     await tick();
     const frames: Frame[] = [];
+    // This home's connection has asked nine orders for other work.
+    const home = homeCount(10);
     through(
       h.crewmate,
-      framedPlaced(h.taskId, frames, { compaction: () => summaryCompaction(point), firstId: 10 }),
+      framedPlaced(h.taskId, frames, { compaction: () => summaryCompaction(point), home }),
     );
     const relay = (words: string) =>
       h.supervisor.steer.steerCrewmate(h.taskId, words, "firstmate", { captainWords: true });
@@ -689,12 +694,35 @@ describe("a line its computer's link refused as longer than one frame", () => {
     ).toContain("too long for the order that would carry them now");
     expect(wakes()).toHaveLength(1);
 
-    // A new connection to the same computer numbers its orders from one again: the same row,
-    // with the same summary rule beside it, now fits that link to the byte.
+    // The computer reconnects in the same spelling: the home's count goes on, so the row is
+    // still past the frame and the next message leaves it set aside, untried.
     through(
       h.crewmate,
-      framedPlaced(h.taskId, frames, { compaction: () => summaryCompaction(point), firstId: 1 }),
+      framedPlaced(h.taskId, frames, { compaction: () => summaryCompaction(point), home }),
     );
+    expect(held()).toContain("too long for the order that would carry them now");
+    await h.supervisor.steer.steerCrewmate(h.taskId, "Still there?", "firstmate");
+    await vi.waitFor(() =>
+      expect(frames.some((frame) => frame.text.includes("Still there?"))).toBe(true),
+    );
+    h.crewmate.finishPrompt();
+    await tick();
+    await sweep();
+    expect(tries("Edge message.")).toBe(INBOX_ATTEMPT_MAX);
+    expect(h.inbox.get(edge.id)?.escalatedAt).not.toBeNull();
+    expect(home.next).toBeGreaterThan(10);
+
+    // It reconnects in the older spelling, a byte shorter: the same row, with the same summary
+    // rule beside it, now fits that link to the byte under the home's two-digit count.
+    through(
+      h.crewmate,
+      framedPlaced(h.taskId, frames, {
+        compaction: () => summaryCompaction(point),
+        home,
+        spelling: FIRST_SPELLING,
+      }),
+    );
+    expect(held()).not.toContain("too long for the order that would carry them now");
     const before = frames.length;
     await h.supervisor.steer.steerCrewmate(h.taskId, "Over to you.", "firstmate");
     await vi.waitFor(() =>

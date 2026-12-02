@@ -9,7 +9,11 @@ import { channelIn, OWN_SPELLING, type Spelling } from "@shared/codeNames";
 import { CONNECTION_MAX_FRAME_BYTES, invokeArgs } from "@shared/connection";
 import { expect } from "vitest";
 import { CLAUDE_CONTROL_PROFILE } from "../../src/core/claude/claudeQueryCore";
-import { frameRoom, OrderTooLongError } from "../../src/core/connection/orderFrame";
+import {
+  FIRST_REQUEST_ID,
+  frameRoom,
+  OrderTooLongError,
+} from "../../src/core/connection/orderFrame";
 import { PlacedSession, type PlacedSessionLink } from "../../src/core/placed/placedSession";
 import { SESSION_COMPACTION } from "../../src/core/session/compaction";
 import type { SessionCompaction } from "../../src/core/session/session";
@@ -40,10 +44,11 @@ export type Frame = {
  * `refusePrompts` prompts as the connection refuses an order past its frame; the rest are
  * delivered, and each prompt starts a turn there, answered once `answer` resolves. Each prompt
  * carries the summary rule `compaction` answers, the crew's own unless a test changes it, as the
- * placed sessions' link does (`PlacedSessions`). It numbers its orders from `firstId`, as a
- * connection that has already asked that many orders less one does, and spells their channels in
- * `spelling`, as a link that negotiated it does; it answers how it would frame the next order as
- * the connection does (`HomeConnection.framing`, read through `linkRoom`).
+ * placed sessions' link does (`PlacedSessions`). It numbers its orders from `home`'s count, which
+ * the home's one connection keeps for every work computer's link (`startConnection`), so a link
+ * made again under the same `home` goes on from where the last one left it, and spells their
+ * channels in `spelling`, as a link that negotiated it does; it answers how it would frame the
+ * next order as the connection does (`HomeConnection.framing`, read through `linkRoom`).
  */
 export function framedPlaced(
   taskId: string,
@@ -53,21 +58,20 @@ export function framedPlaced(
     refusePrompts = 0,
     answer = async () => {},
     compaction = () => SESSION_COMPACTION,
-    firstId = 1,
+    home = homeCount(),
     spelling = OWN_SPELLING,
   }: {
     refuseSteers?: number;
     refusePrompts?: number;
     answer?: () => Promise<void>;
     compaction?: () => SessionCompaction;
-    firstId?: number;
+    home?: HomeCount;
     spelling?: Spelling;
   } = {},
 ) {
   let refusing = refuseSteers;
   let refusingPrompts = refusePrompts;
   let turn = 0;
-  let asked = 0;
   const link: PlacedSessionLink = {
     task: taskId,
     backend: "claude",
@@ -75,8 +79,8 @@ export function framedPlaced(
     callbacks: undefined,
     compaction,
     order: async (channel, args) => {
-      const id = firstId + asked;
-      asked += 1;
+      const id = home.next;
+      home.next += 1;
       const text = JSON.stringify({
         t: "invoke",
         id,
@@ -122,10 +126,18 @@ export function framedPlaced(
     streaming: false,
   });
   framings.set(placed, (channel) => ({
-    id: firstId + asked,
+    id: home.next,
     spelled: channelIn(channel, spelling),
   }));
   return placed;
+}
+
+/** The next request id of one home's connection, which every work computer's link shares. */
+export type HomeCount = { next: number };
+
+/** A home connection that has asked `next` orders less one; a new one starts at the first id. */
+export function homeCount(next = FIRST_REQUEST_ID): HomeCount {
+  return { next };
 }
 
 const framings = new WeakMap<PlacedSession, (channel: string) => { id: number; spelled: string }>();
@@ -148,7 +160,7 @@ export function linkRoom(crewmate: FakeCrewmate) {
  * Sends the fake crewmate's steers and prompts through `placed`, which also sizes each prompt,
  * and makes its link the one `linkRoom(crewmate)` reads, and passes on what its computer says: a prompt the link
  * refuses, or one stopped there before its model, fails the turn as the placed session's would.
- * Called again, it replaces the earlier link, as a new connection to the same computer does.
+ * Called again, it replaces the earlier link, as the computer reconnecting does.
  */
 export function through(crewmate: FakeCrewmate, placed: PlacedSession) {
   crewmate.steer.mockReset();

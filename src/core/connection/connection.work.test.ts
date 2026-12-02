@@ -266,6 +266,35 @@ describe("the home's connection", () => {
     }
   });
 
+  // The home's connection keeps one count of orders for every computer's link (docs/inbox.md): a
+  // computer that reconnects, even in another spelling, finds the count where it was, so an order
+  // a long-running home refused frames no shorter for the reconnect alone; only a new home
+  // connection counts from the first id again.
+  it("keeps one count of orders across a computer's reconnect, and a new home counts from the first", async () => {
+    const channel = "inf:session:personal";
+    const args = [{ version: "b".repeat(64), since: 1, files: [] }];
+    const answer = () => ({ personal: { files: 1 } });
+    const at = await home();
+    const grant = await at.join("work", "Mini");
+    const mini = await connectClient(grant, { answer });
+    while (mini.orders.length < 10) await at.connection.ask(grant.deviceId, channel, args);
+    await mini.close();
+    const back = await connectClient(grant, { spellings: null, answer });
+    expect(at.connection.framing?.(grant.deviceId, channel)).toEqual({
+      id: 11,
+      spelled: channelIn(channel, FIRST_SPELLING),
+    });
+    await at.connection.ask(grant.deviceId, channel, args);
+    expect(back.orders.at(-1)?.id).toBe(11);
+    await back.close();
+
+    const restarted = await home();
+    const joined = await restarted.join("work", "Mini");
+    const again = await connectClient(joined, { answer });
+    expect(restarted.connection.framing?.(joined.deviceId, channel)?.id).toBe(FIRST_REQUEST_ID);
+    await again.close();
+  });
+
   it("gives work only to a computer whose version can hold a conversation", async () => {
     const at = await home();
     const grant = await at.join("work", "Mini");

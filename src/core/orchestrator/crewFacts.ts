@@ -236,7 +236,7 @@ export class CrewFacts {
    * link refused it (`refused`), a session on this Mac has no frame, and the order that would
    * carry it now - a native steer into a running turn, or else the next prompt - under `remark`
    * when it goes back under a new mark, still cannot pass it (`candidateFrameBytes`, `overFrame`).
-   * `bare` when its line alone could not, which every link that runs work frames alike, and
+   * `bare` when its line alone could not even in the shortest envelope any link gives, and
    * `context` when only what its order carries beside it does.
    */
   guidanceUnfit(taskId: string, id: number, remark?: Remark): GuidanceUnfit | undefined {
