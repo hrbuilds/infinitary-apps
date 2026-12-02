@@ -99,7 +99,9 @@ export class CrewTurn {
   /** Lets rows go from the prompt this turn starts with, before it is sent; they stay on the lane. */
   leave(ids: readonly number[]): void {
     if (isRest(this.phase)) return;
-    this.phase.batch.ids = this.phase.batch.ids.filter((id) => !ids.includes(id));
+    const { batch } = this.phase;
+    batch.ids = batch.ids.filter((id) => !ids.includes(id));
+    batch.prompt = batch.prompt.filter((id) => !ids.includes(id));
   }
 
   /** Undo only this request if abort fails, never an end requested later. */
