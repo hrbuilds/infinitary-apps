@@ -1,4 +1,6 @@
+import { execFile } from "node:child_process";
 import { lstat, open, readFile } from "node:fs/promises";
+import { promisify } from "node:util";
 import { APP_IDENTITIES, OWN_IDENTITY } from "@shared/codeNames";
 import {
   FSEVENTSD_AUTO_RESTART_BYTES,
@@ -6,6 +8,7 @@ import {
   type FseventsdReading,
   fseventsdAutomaticSchema,
 } from "@shared/resources";
+import { hostEnv } from "../hostEnv";
 import { hostPlatform } from "../platform";
 import { FSEVENTSD_PATH } from "./fseventsdReading";
 import { footprintOver, quote } from "./fseventsdShell";
@@ -93,8 +96,6 @@ export function fseventsdJobPlist(script = autoRestartPaths.script): string {
   </array>
   <key>StartInterval</key>
   <integer>${INTERVAL_SECONDS}</integer>
-  <key>RunAtLoad</key>
-  <true/>
   <key>ProcessType</key>
   <string>Background</string>
 </dict>
@@ -130,9 +131,9 @@ export function autoRestartInstall(paths = autoRestartPaths): string {
 }
 
 /**
- * Restart first, so the job's run at load meets the new copy rather than
- * racing the restart for the old one; the restart's own receipt is the
- * answer, and whether the job is on shows in the next reading.
+ * The restart's own receipt is the answer, and whether the job is on shows in
+ * the next reading. The job has no run at load: its first look comes one
+ * interval later, after the copy this restart stopped has exited.
  */
 export function withAutomaticRestart(restart: string, install: string): string {
   // i18n-exempt: a machine-readable command for the system shell.
@@ -179,18 +180,38 @@ async function logTail(file: string): Promise<string> {
   }
 }
 
+const exec = promisify(execFile);
+
+/**
+ * Whether launchd holds the job: files in place can still be unloaded by a
+ * failed bootstrap, a bootout, or the person switching it off in Login Items.
+ * Reading the system domain needs no administrator rights.
+ */
+async function jobLoaded(): Promise<boolean> {
+  return exec("/bin/launchctl", ["print", `system/${AUTO_RESTART_LABEL}`], {
+    env: hostEnv({ LC_ALL: "C" }),
+    timeout: 3_500,
+    maxBuffer: 1024 * 1024,
+  }).then(
+    () => true,
+    () => false,
+  );
+}
+
 /** Reads the job's state without administrator rights; undefined off macOS. */
 export async function readAutoRestart(
   paths = autoRestartPaths,
+  loaded = jobLoaded,
 ): Promise<FseventsdAutomatic | undefined> {
   if (hostPlatform() !== "darwin") return undefined;
-  const on = await Promise.all([
+  const files = await Promise.all([
     rootOwned(paths.script, fseventsdJobScript()),
     rootOwned(paths.plist, fseventsdJobPlist(paths.script)),
   ]).then(
     (owned) => owned.every(Boolean),
     () => false,
   );
+  const on = files && (await loaded());
   const last = lastLogLine(await logTail(paths.log).catch(() => ""));
   return { on, ...(last ? { last } : {}) };
 }

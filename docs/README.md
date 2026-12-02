@@ -45,7 +45,7 @@ Markdown in `docs/`, `primitives/` and the design skill is one sentence per line
 - `task-browser.md`: a task's own browser, which its crewmate drives.
 - `files.md`: files on another computer, the files command and how a copy travels.
 - `leftover-programs.md`: programs a task leaves running, registered stops and ending them at a task's close.
-- `fseventsd.md`: Mac file change service readings, consent to restart and session recovery.
+- `fseventsd.md`: Mac file change service readings, consent to restart, the opt-in automatic restart and session recovery.
 - `heavy-runs.md`: declared heavy runs and the load line on the computer that runs them.
 - `macos-privacy.md`: macOS's question about other apps' data and the privacy watch.
 

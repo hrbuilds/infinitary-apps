@@ -48627,6 +48627,34 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     }
     return `Keep it in check from now on`;
   }
+  function fseventsdAutomaticNotOn(input2) {
+    const computer = input2.computer;
+    switch (currentLanguage()) {
+      case "ar":
+        return `لم تُفعَّل إعادة التشغيل التلقائي على ${computer}. سيظهر خيار «إعادة التشغيل وإبقاؤها تحت السيطرة» مرة أخرى عندما تكبر الخدمة في المرة القادمة.`;
+      case "de":
+        return `Der automatische Neustart wurde auf ${computer} nicht eingeschaltet. „Neu starten und im Blick behalten“ erscheint wieder, wenn der Dienst das nächste Mal wächst.`;
+      case "es":
+        return `El reinicio automático no se activó en ${computer}. «Reiniciar y mantener bajo control» volverá a aparecer la próxima vez que el servicio crezca.`;
+      case "fr":
+        return `Le redémarrage automatique ne s’est pas activé sur ${computer}. « Redémarrer et garder sous contrôle » reviendra la prochaine fois que le service grossira.`;
+      case "ja":
+        return `${computer} では自動再起動がオンになりませんでした。次にサービスが大きくなったときに「再起動して自動で見守る」がもう一度表示されます。`;
+      case "ko":
+        return `${computer}에서 자동 재시작이 켜지지 않았습니다. 다음에 서비스가 커지면 ‘재시작하고 자동으로 관리’가 다시 나타납니다.`;
+      case "pt-BR":
+        return `A reinicialização automática não foi ativada em ${computer}. “Reiniciar e manter sob controle” volta a aparecer na próxima vez que o serviço crescer.`;
+      case "zh-Hans":
+        return `${computer} 上的自动重启没有开启。下次服务变大时，“重新启动并自动看管”会再次出现。`;
+      case "zh-Hant":
+        return `${computer} 上的自動重新啟動沒有開啟。下次服務變大時，「重新啟動並自動看管」會再次出現。`;
+      case "en-XA":
+        return `[Åûţöɱáţîç ŕéšţáŕţ ðîð ñöţ ţûŕñ öñ ƒöŕ ${computer}. Ŕéšţáŕţ áñð ķééþ îţ îñ çĥéçķ çöɱéš ƀáçķ ţĥé ñéẋţ ţîɱé ţĥé šéŕṽîçé ĝŕöŵš. ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~]`;
+      case "ar-XB":
+        return `‮Automatic restart did not turn on for ‬${computer}‮. Restart and keep it in check comes back the next time the service grows.‬`;
+    }
+    return `Automatic restart did not turn on for ${computer}. Restart and keep it in check comes back the next time the service grows.`;
+  }
   function fseventsdAutomaticOff(input2) {
     const computer = input2.computer;
     switch (currentLanguage()) {
@@ -133536,6 +133564,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     fseventsdAutoRecovered,
     fseventsdAutoReplaced,
     fseventsdAutomaticHeading,
+    fseventsdAutomaticNotOn,
     fseventsdAutomaticOff,
     fseventsdAutomaticOffTitle,
     fseventsdAutomaticOffer,
@@ -137809,6 +137838,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     "fseventsdAutoRecovered": ["computer", "size"],
     "fseventsdAutoReplaced": ["computer"],
     "fseventsdAutomaticHeading": [],
+    "fseventsdAutomaticNotOn": ["computer"],
     "fseventsdAutomaticOff": ["computer"],
     "fseventsdAutomaticOffTitle": [],
     "fseventsdAutomaticOffer": ["computer", "size"],

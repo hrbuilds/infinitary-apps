@@ -4,7 +4,13 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { scratchDir } from "../../../tests/helpers/scratchDirs";
 import { hostEnv } from "../hostEnv";
-import { fseventsdJobScript, jobTools, lastLogLine, readAutoRestart } from "./fseventsdAutoRestart";
+import {
+  fseventsdJobPlist,
+  fseventsdJobScript,
+  jobTools,
+  lastLogLine,
+  readAutoRestart,
+} from "./fseventsdAutoRestart";
 import { FSEVENTSD_PATH } from "./fseventsdReading";
 
 // INF-8106's plan, part fseventsd-auto-restart: the root job restarts fseventsd past 2 GB,
@@ -109,6 +115,13 @@ describe.skipIf(process.platform === "win32")("the automatic restart job", () =>
     expect(runJob({ ...healthy, sizes: ["2049M", "2049M"] }).signals).toBe("-TERM 3385\n");
   });
 
+  it("leaves a copy alone that fell to the limit during the sample", () => {
+    const run = runJob({ ...healthy, sizes: ["75G", "2048M"] });
+    expect(run.sample).toBe("Process: fseventsd [3385]\n");
+    expect(run.signals).toBe("");
+    expect(run.log).toBe("");
+  });
+
   it("logs a failed sample and leaves the copy running", () => {
     const run = runJob({ ...healthy, sample: "fails" });
     expect(run.signals).toBe("");
@@ -153,21 +166,38 @@ describe.skipIf(process.platform === "win32")("the automatic restart job", () =>
     const overLimit = (size: string) => ["2049M", "2.1G", "75G"].includes(size);
     // Any birth time names a copy; parent 1, owner root and the system path name the system's.
     const systemCopy = (r: string) => r.replace(/\s+/g, " ").endsWith(` 1 0 ${FSEVENTSD_PATH}`);
-    for (let i = 0; i < 24; i++) {
-      const gap = pick([undefined, "junk", 0, 3_600, 86_399, 86_400, 200_000] as const);
+    const reachedPaths = { sampled: 0, signalled: 0 };
+    for (let i = 0; i < 40; i++) {
+      // Each case starts from a due, over-limit system copy and breaks each condition with some
+      // chance, so most cases reach the sample and many reach the signal.
+      const sometimes = <T>(chance: number, broken: () => T, kept: T): T =>
+        random() < chance ? broken() : kept;
+      const gap = sometimes(
+        0.35,
+        () => pick(["junk", 0, 3_600, 86_399, 86_400, 200_000] as const),
+        undefined,
+      );
       const c: Case = {
         ...(gap === undefined
           ? {}
           : { last: gap === "junk" ? "junk" : `${NOW - gap}\trestarted\t412\t2400000000` }),
-        pids: pick(["3385", "3385", "3385", "3385\n3390"]),
-        rows: [pick([row, row, ...otherRows]), pick([row, row, ...otherRows])],
-        sizes: [pick(sizes), pick(sizes)],
-        sample: pick(["saved", "saved", "fails", "empty"] as const),
+        pids: sometimes(0.15, () => "3385\n3390", "3385"),
+        rows: [
+          sometimes(0.2, () => pick(otherRows), row),
+          sometimes(0.2, () => pick(otherRows), row),
+        ],
+        sizes: [
+          sometimes(0.25, () => pick(sizes), "75G"),
+          sometimes(0.25, () => pick(sizes), "75G"),
+        ],
+        sample: sometimes(0.25, () => pick(["fails", "empty"] as const), "saved"),
       };
       const due = typeof gap !== "number" || gap >= 86_400;
       const reached = due && c.pids === "3385" && systemCopy(c.rows[0]) && overLimit(c.sizes[0]);
       const sampled = reached && c.sample === "saved";
       const signals = sampled && overLimit(c.sizes[1]) && c.rows[1] === c.rows[0];
+      if (sampled) reachedPaths.sampled++;
+      if (signals) reachedPaths.signalled++;
       const run = runJob(c);
       const before = c.last === undefined ? "" : `${c.last}\n`;
       expect(run.signals, JSON.stringify(c)).toBe(signals ? "-TERM 3385\n" : "");
@@ -181,7 +211,10 @@ describe.skipIf(process.platform === "win32")("the automatic restart job", () =>
             : "",
       );
     }
-  }, 20_000);
+    // The seed must keep reaching both paths, or the loop checks only the job's early exits.
+    expect(reachedPaths.sampled).toBeGreaterThanOrEqual(10);
+    expect(reachedPaths.signalled).toBeGreaterThanOrEqual(5);
+  }, 30_000);
 });
 
 function sizeBytes(size: string): number {
@@ -208,9 +241,10 @@ describe("the automatic restart's log as the app reads it", () => {
         log: join(root, "job.log"),
       };
       writeFileSync(paths.script, fseventsdJobScript());
-      writeFileSync(paths.plist, "");
+      writeFileSync(paths.plist, fseventsdJobPlist(paths.script));
       writeFileSync(paths.log, `${NOW}\trestarted\t3385\t80530636800\n`);
-      expect(await readAutoRestart(paths)).toEqual({ on: false });
+      // launchd is answered as holding the job, so only the files' owner can make it read off.
+      expect(await readAutoRestart(paths, async () => true)).toEqual({ on: false });
     },
   );
 });

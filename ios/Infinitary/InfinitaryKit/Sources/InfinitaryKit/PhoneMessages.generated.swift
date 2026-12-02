@@ -1520,6 +1520,7 @@ public enum PhoneMessages {
     public static func `fseventsdAutoRecovered`(`computer`: String, `size`: String) -> String { PhoneWords.format("fseventsdAutoRecovered", [`computer`, `size`]) }
     public static func `fseventsdAutoReplaced`(`computer`: String) -> String { PhoneWords.format("fseventsdAutoReplaced", [`computer`]) }
     public static func `fseventsdAutomaticHeading`() -> String { PhoneWords.format("fseventsdAutomaticHeading", []) }
+    public static func `fseventsdAutomaticNotOn`(`computer`: String) -> String { PhoneWords.format("fseventsdAutomaticNotOn", [`computer`]) }
     public static func `fseventsdAutomaticOff`(`computer`: String) -> String { PhoneWords.format("fseventsdAutomaticOff", [`computer`]) }
     public static func `fseventsdAutomaticOffTitle`() -> String { PhoneWords.format("fseventsdAutomaticOffTitle", []) }
     public static func `fseventsdAutomaticOffer`(`computer`: String, `size`: String) -> String { PhoneWords.format("fseventsdAutomaticOffer", [`computer`, `size`]) }
@@ -6994,6 +6995,7 @@ extension PhoneWords {
         "fseventsdAutoRecovered": ["computer", "size"],
         "fseventsdAutoReplaced": ["computer"],
         "fseventsdAutomaticHeading": [],
+        "fseventsdAutomaticNotOn": ["computer"],
         "fseventsdAutomaticOff": ["computer"],
         "fseventsdAutomaticOffTitle": [],
         "fseventsdAutomaticOffer": ["computer", "size"],

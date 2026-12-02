@@ -6,6 +6,7 @@
   "fseventsdAutoRecovered": "{computer}에서 {size} 자동 반환",
   "fseventsdAutoReplaced": "{computer}의 파일 변경 서비스가 자동으로 재시작됐어요",
   "fseventsdAutomaticHeading": "앞으로는 자동으로 관리하기",
+  "fseventsdAutomaticNotOn": "{computer}에서 자동 재시작이 켜지지 않았습니다. 다음에 서비스가 커지면 ‘재시작하고 자동으로 관리’가 다시 나타납니다.",
   "fseventsdAutomaticOff": "자동 재시작을 끄려면 {computer}의 터미널에서 이 줄을 실행하세요. 관리자 암호를 물어봐요.",
   "fseventsdAutomaticOffTitle": "자동 재시작 끄기",
   "fseventsdAutomaticOffer": "‘재시작하고 자동으로 관리’를 고르면 {computer}가 5분마다 서비스를 확인하고 {size}를 넘으면 먼저 샘플을 저장한 뒤 재시작해요. 하루에 한 번까지만 해요. 같은 macOS 창에서 한 번만 승인하면 되고, 재시작할 때마다 알려 드려요.",

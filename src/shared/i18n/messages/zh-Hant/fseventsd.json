@@ -6,6 +6,7 @@
   "fseventsdAutoRecovered": "{computer} 自動釋放了 {size}",
   "fseventsdAutoReplaced": "{computer} 的檔案變更服務已自動重新啟動",
   "fseventsdAutomaticHeading": "從現在起自動看管",
+  "fseventsdAutomaticNotOn": "{computer} 上的自動重新啟動沒有開啟。下次服務變大時，「重新啟動並自動看管」會再次出現。",
   "fseventsdAutomaticOff": "若要關閉自動重新啟動，請在 {computer} 的終端機中執行這一行。它會要求輸入管理者密碼。",
   "fseventsdAutomaticOffTitle": "關閉自動重新啟動",
   "fseventsdAutomaticOffer": "選擇「重新啟動並自動看管」後，{computer} 每 5 分鐘檢查一次這項服務，一旦超過 {size} 就先儲存樣本再重新啟動，每天最多一次。你只需在同一個 macOS 提示中核准一次，每次重新啟動我都會告訴你。",

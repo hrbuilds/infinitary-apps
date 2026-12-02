@@ -6,6 +6,7 @@
   "fseventsdAutoRecovered": "{size} reclaimed automatically on {computer}",
   "fseventsdAutoReplaced": "The file change service restarted automatically on {computer}",
   "fseventsdAutomaticHeading": "Keep it in check from now on",
+  "fseventsdAutomaticNotOn": "Automatic restart did not turn on for {computer}. Restart and keep it in check comes back the next time the service grows.",
   "fseventsdAutomaticOff": "To turn automatic restart off, run this line in Terminal on {computer}. It asks for the administrator password.",
   "fseventsdAutomaticOffTitle": "Turn automatic restart off",
   "fseventsdAutomaticOffer": "With Restart and keep it in check, {computer} looks at the service every 5 minutes and restarts it whenever it passes {size}, at most once a day, saving a sample first. You approve it once, in the same macOS prompt, and I’ll tell you each time it happens.",

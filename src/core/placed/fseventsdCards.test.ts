@@ -295,6 +295,16 @@ describe("file change service restart card", () => {
       expect(cards.at(-1)?.body).toContain("/usr/bin/sudo /bin/sh -c");
     });
 
+    it("says so when the chosen automatic restart did not turn on", async () => {
+      const { cards, notices } = cardsFor();
+      notices.observe(view(off));
+      await notices.start(cards[0]?.id, true);
+      notices.observe(view({ ...after, automatic: { on: false } }));
+      expect(cards.at(-1)?.title).toBe("75 GB reclaimed on Work Mac");
+      expect(cards.at(-1)?.body).toContain("Automatic restart did not turn on for Work Mac");
+      expect(cards.at(-1)?.body).not.toContain("/usr/bin/sudo");
+    });
+
     it("offers nothing new to a computer that cannot turn it on or already has it", () => {
       const older = cardsFor();
       older.notices.observe(view(before));

@@ -1455,6 +1455,7 @@
 "fseventsdAutoRecovered" = "%2$@ automatisch freigegeben auf %1$@";
 "fseventsdAutoReplaced" = "Der Dateiänderungsdienst wurde auf %1$@ automatisch neu gestartet";
 "fseventsdAutomaticHeading" = "Ab jetzt im Blick behalten";
+"fseventsdAutomaticNotOn" = "Der automatische Neustart wurde auf %1$@ nicht eingeschaltet. „Neu starten und im Blick behalten“ erscheint wieder, wenn der Dienst das nächste Mal wächst.";
 "fseventsdAutomaticOff" = "Um den automatischen Neustart auszuschalten, führe diese Zeile im Terminal auf %1$@ aus. Sie fragt nach dem Administratorpasswort.";
 "fseventsdAutomaticOffTitle" = "Automatischen Neustart ausschalten";
 "fseventsdAutomaticOffer" = "Mit „Neu starten und im Blick behalten“ prüft %1$@ den Dienst alle 5 Minuten und startet ihn neu, sobald er %2$@ überschreitet, höchstens einmal am Tag und nach dem Sichern einer Probe. Du bestätigst das einmal im selben macOS-Dialog, und ich sage dir jedes Mal Bescheid.";

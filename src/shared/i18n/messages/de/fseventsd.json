@@ -6,6 +6,7 @@
   "fseventsdAutoRecovered": "{size} automatisch freigegeben auf {computer}",
   "fseventsdAutoReplaced": "Der Dateiänderungsdienst wurde auf {computer} automatisch neu gestartet",
   "fseventsdAutomaticHeading": "Ab jetzt im Blick behalten",
+  "fseventsdAutomaticNotOn": "Der automatische Neustart wurde auf {computer} nicht eingeschaltet. „Neu starten und im Blick behalten“ erscheint wieder, wenn der Dienst das nächste Mal wächst.",
   "fseventsdAutomaticOff": "Um den automatischen Neustart auszuschalten, führe diese Zeile im Terminal auf {computer} aus. Sie fragt nach dem Administratorpasswort.",
   "fseventsdAutomaticOffTitle": "Automatischen Neustart ausschalten",
   "fseventsdAutomaticOffer": "Mit „Neu starten und im Blick behalten“ prüft {computer} den Dienst alle 5 Minuten und startet ihn neu, sobald er {size} überschreitet, höchstens einmal am Tag und nach dem Sichern einer Probe. Du bestätigst das einmal im selben macOS-Dialog, und ich sage dir jedes Mal Bescheid.",

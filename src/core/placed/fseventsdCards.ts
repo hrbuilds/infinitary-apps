@@ -326,10 +326,15 @@ export class FseventsdCards {
       before: footprint(previous),
       after: footprint(next.footprintBytes),
     });
-    const turnedOn =
-      incident.automatic && next.automatic?.on
+    // The install's own failure is discarded with the restart's receipt; the
+    // next reading is how a chosen opt-in that did not take is found.
+    const turnedOn = !incident.automatic
+      ? ""
+      : next.automatic?.on
         ? `<p>${escapeHtml(m.fseventsdAutomaticOn({ computer: name, size: footprint(FSEVENTSD_AUTO_RESTART_BYTES) }))}</p>${offLine(name)}`
-        : "";
+        : next.automatic
+          ? `<p>${escapeHtml(m.fseventsdAutomaticNotOn({ computer: name }))}</p>`
+          : "";
     // Keep the incident ID so choices after recovery still belong to the affected Mac.
     const card: CardInput = {
       id,

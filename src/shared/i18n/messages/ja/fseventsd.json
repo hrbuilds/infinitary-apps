@@ -6,6 +6,7 @@
   "fseventsdAutoRecovered": "{computer} で {size} を自動で回収しました",
   "fseventsdAutoReplaced": "{computer} のファイル変更サービスが自動で再起動しました",
   "fseventsdAutomaticHeading": "これからは自動で見守る",
+  "fseventsdAutomaticNotOn": "{computer} では自動再起動がオンになりませんでした。次にサービスが大きくなったときに「再起動して自動で見守る」がもう一度表示されます。",
   "fseventsdAutomaticOff": "自動再起動をオフにするには、{computer} のターミナルでこの行を実行してください。管理者パスワードを求められます。",
   "fseventsdAutomaticOffTitle": "自動再起動をオフにする",
   "fseventsdAutomaticOffer": "「再起動して自動で見守る」を選ぶと、{computer} が 5 分ごとにサービスを確認し、{size} を超えたら先にサンプルを保存してから再起動します（1 日に 1 回まで）。承認は同じ macOS の確認画面で 1 回だけで、再起動するたびにお知らせします。",

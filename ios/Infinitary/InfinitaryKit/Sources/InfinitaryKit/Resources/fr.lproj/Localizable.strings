@@ -1455,6 +1455,7 @@
 "fseventsdAutoRecovered" = "%2$@ récupérés automatiquement sur %1$@";
 "fseventsdAutoReplaced" = "Le service de suivi des fichiers a redémarré automatiquement sur %1$@";
 "fseventsdAutomaticHeading" = "Le garder sous contrôle désormais";
+"fseventsdAutomaticNotOn" = "Le redémarrage automatique ne s’est pas activé sur %1$@. « Redémarrer et garder sous contrôle » reviendra la prochaine fois que le service grossira.";
 "fseventsdAutomaticOff" = "Pour désactiver le redémarrage automatique, exécutez cette ligne dans Terminal sur %1$@. Elle demande le mot de passe administrateur.";
 "fseventsdAutomaticOffTitle" = "Désactiver le redémarrage automatique";
 "fseventsdAutomaticOffer" = "Avec « Redémarrer et garder sous contrôle », %1$@ vérifie le service toutes les 5 minutes et le redémarre dès qu’il dépasse %2$@, au plus une fois par jour, après avoir enregistré un échantillon. Vous l’approuvez une seule fois, dans la même invite macOS, et je vous préviens à chaque fois.";

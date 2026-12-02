@@ -6,6 +6,7 @@
   "fseventsdAutoRecovered": "{size} recuperados automáticamente en {computer}",
   "fseventsdAutoReplaced": "El servicio de cambios de archivos se reinició automáticamente en {computer}",
   "fseventsdAutomaticHeading": "Mantenerlo bajo control a partir de ahora",
+  "fseventsdAutomaticNotOn": "El reinicio automático no se activó en {computer}. «Reiniciar y mantener bajo control» volverá a aparecer la próxima vez que el servicio crezca.",
   "fseventsdAutomaticOff": "Para desactivar el reinicio automático, ejecuta esta línea en Terminal en {computer}. Pide la contraseña de administrador.",
   "fseventsdAutomaticOffTitle": "Desactivar el reinicio automático",
   "fseventsdAutomaticOffer": "Con «Reiniciar y mantener bajo control», {computer} revisa el servicio cada 5 minutos y lo reinicia cuando supera {size}, como máximo una vez al día y guardando antes una muestra. Lo apruebas una sola vez, en el mismo aviso de macOS, y te avisaré cada vez que ocurra.",
