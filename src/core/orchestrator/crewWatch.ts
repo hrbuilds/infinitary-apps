@@ -622,8 +622,10 @@ export class CrewWatch {
    * refusal (`refused`) for its set-aside and the first mate's next message
    * (`CrewFacts.guidanceUnfit`). A renewed conversation's reason the prompt led with is its
    * context, not a row beside it (`CrewTurns.runTurn`); an order of several other rows records
-   * nothing, since fewer can fit. Both commit together, so a stop leaves no attempt spent without
-   * its refusal.
+   * nothing, since fewer can fit. A row the first mate's message put back on a weight its link
+   * still refuses (`tried`) spends its ladder at once and keeps that weight as one an order no
+   * shorter cannot pass (`past`), so it goes back only once something makes its order shorter.
+   * Both commit together, so a stop leaves no attempt spent without its refusal.
    */
   releaseTooLong(ids: readonly number[], refusal: OrderTooLongError): void {
     this.core.options.inbox.transaction(() => {
@@ -632,11 +634,17 @@ export class CrewWatch {
         .map((id) => this.core.options.inbox.get(id))
         .filter((row) => row?.facts?.kind !== "conversation-restart");
       const row = carried.length === 1 ? carried[0] : undefined;
-      if (!row?.facts || guidanceOf(row.facts) === undefined) return;
+      const marked = row?.facts && guidanceOf(row.facts);
+      if (!row?.facts || !marked) return;
+      const tried = marked.refused?.tried;
       this.core.options.inbox.revise(row.id, {
-        facts: markRefused(row.facts, { bytes: refusal.bytes }),
+        facts: markRefused(row.facts, {
+          bytes: refusal.bytes,
+          ...(tried !== undefined ? { past: tried } : {}),
+        }),
         ...(row.ways ? { ways: row.ways } : {}),
       });
+      if (tried !== undefined) this.core.options.inbox.spend(row.id, INBOX_ATTEMPT_MAX);
     });
   }
 

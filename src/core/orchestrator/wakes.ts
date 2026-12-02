@@ -570,8 +570,13 @@ export function remarkGuidance(
   }));
 }
 
-/** The frame bytes its computer's link found in an order carrying one lane row alone. */
-export type GuidanceRefusal = { bytes: number };
+/**
+ * The frame bytes its computer's link found in an order carrying one lane row alone. `tried` is the
+ * frame the first mate's message weighed the row at when it put it back (`candidateFrameBytes`),
+ * which counts the request id at its shortest, so the link can still find it longer; `past` is
+ * such a weight the link then refused, which an order no shorter cannot pass (`overFrame`).
+ */
+export type GuidanceRefusal = { bytes: number; tried?: number; past?: number };
 
 /**
  * Why a refused row cannot go to a framed link (`refusedKind`): its line alone passes every such

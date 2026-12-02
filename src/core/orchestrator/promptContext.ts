@@ -11,6 +11,7 @@ import { servesDirections } from "./crewDirections";
 import type { TaskRuntime } from "./crewRuntime";
 import { PENDING_RESPONSES_END, PENDING_RESPONSES_OPENING } from "./reportWakes";
 import {
+  type GuidanceRefusal,
   type GuidanceUnfit,
   guidanceOf,
   keptReportNote,
@@ -173,15 +174,29 @@ function summaryRule(core: CrewCore): SessionCompaction {
 
 /**
  * What a link's refusal of lane row `id` says for good (`refused`): `bare` when its line alone, in
- * the shortest order any route makes of it, passes every framed link's limit, `context` when it
- * passed only with what its order carried beside it, undefined when no link refused it.
+ * the shortest order any route makes of it, cannot pass its link (`overFrame`), `context` when it
+ * could not only with what its order carried beside it, undefined when no link refused it since
+ * it last went on the lane.
  */
 export function refusedKind(core: CrewCore, taskId: string, id: number): GuidanceUnfit | undefined {
-  const row = core.options.inbox.get(id);
-  if (guidanceOf(row?.facts)?.refused === undefined) return undefined;
-  return candidateFrameBytes(core, taskId, id, { bare: true }) > CONNECTION_MAX_FRAME_BYTES
+  const refused = guidanceOf(core.options.inbox.get(id)?.facts)?.refused;
+  // Put back on a weight its link never refused since, the row was not refused again.
+  if (refused === undefined || (refused.tried !== undefined && refused.past === undefined))
+    return undefined;
+  return overFrame(candidateFrameBytes(core, taskId, id, { bare: true }), refused)
     ? "bare"
     : "context";
+}
+
+/**
+ * Whether an order of `bytes`, as `candidateFrameBytes` weighs it, cannot pass its link: past one
+ * frame, or no shorter than a weight the link already refused once the row went back on it
+ * (`refused.past`), since the connection's request id only grows.
+ */
+export function overFrame(bytes: number, refused: GuidanceRefusal): boolean {
+  return (
+    bytes > CONNECTION_MAX_FRAME_BYTES || (refused.past !== undefined && bytes >= refused.past)
+  );
 }
 
 /** What another writer already answered of the thread replies these rows carry. */

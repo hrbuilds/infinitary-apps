@@ -52,6 +52,8 @@ export type ConnectionClient = {
   invoke: <C extends InvokeChannel>(channel: C, args: unknown[]) => Promise<InvokeResponse<C>>;
   /** Every request the home asked this device, in order (a computer that runs work's orders). */
   asked: { channel: string; args: unknown }[];
+  /** Each of those requests' id and the bytes of its whole frame as the home sent it, in order. */
+  orders: { id: number | string; bytes: number }[];
   /** How many frames came in parts (`frame-parts`), each joined once its last part arrived. */
   readonly joined: number;
   sendRaw: (text: string) => void;
@@ -131,6 +133,7 @@ export async function connectClient(
   const pushes: ReceivedPush[] = [];
   const lives: ReceivedLive[] = [];
   const asked: { channel: string; args: unknown }[] = [];
+  const orders: { id: number | string; bytes: number }[] = [];
   const answers = new Map<number, (frame: HomeFrame) => void>();
   const watchers = new Set<() => void>();
   let welcome: Welcome | undefined;
@@ -168,6 +171,7 @@ export async function connectClient(
       for (const watcher of watchers) watcher();
     } else if (frame.t === "invoke") {
       asked.push({ channel: frame.channel, args: frame.args });
+      orders.push({ id: frame.id, bytes: Buffer.byteLength(text, "utf8") });
       const answer = options.answer;
       if (!answer) return;
       const reply = (outcome: { ok: true; value: unknown } | { ok: false; error: string }) =>
@@ -256,6 +260,7 @@ export async function connectClient(
         socket.send(JSON.stringify({ t: "invoke", id, channel, args }));
       }),
     asked,
+    orders,
     get joined() {
       return parts.joined;
     },

@@ -37,7 +37,7 @@ import { premiumRetryPossible } from "./holds";
 import type { AccountServeability } from "./idleLadder";
 import { blockedText, gateText } from "./intake";
 import type { PersonalBriefFacts } from "./intentBrief";
-import { candidateFrameBytes, type Remark } from "./promptContext";
+import { candidateFrameBytes, overFrame, type Remark } from "./promptContext";
 import { reviewCoversHead, reviewPassesUnpushed } from "./reviewCarry";
 import {
   type GuidanceUnfit,
@@ -235,17 +235,16 @@ export class CrewFacts {
    * Why lane row `id` cannot go to its task's session now, or undefined when it can: a framed
    * link refused it (`refused`), a session on this Mac has no frame, and the order that would
    * carry it now - a native steer into a running turn, or else the next prompt - under `remark`
-   * when it goes back under a new mark, still passes the frame (`candidateFrameBytes`). `bare`
-   * when its line alone would, which every link that runs work frames alike, and `context` when
-   * only what its prompt carries beside it does.
+   * when it goes back under a new mark, still cannot pass it (`candidateFrameBytes`, `overFrame`).
+   * `bare` when its line alone could not, which every link that runs work frames alike, and
+   * `context` when only what its order carries beside it does.
    */
   guidanceUnfit(taskId: string, id: number, remark?: Remark): GuidanceUnfit | undefined {
     const refused = guidanceOf(this.core.options.inbox.get(id)?.facts)?.refused;
     if (!refused || this.machineOf(taskId) === LOCAL_MACHINE_ID) return undefined;
-    if (candidateFrameBytes(this.core, taskId, id, { remark }) <= CONNECTION_MAX_FRAME_BYTES)
+    if (!overFrame(candidateFrameBytes(this.core, taskId, id, { remark }), refused))
       return undefined;
-    return candidateFrameBytes(this.core, taskId, id, { remark, bare: true }) >
-      CONNECTION_MAX_FRAME_BYTES
+    return overFrame(candidateFrameBytes(this.core, taskId, id, { remark, bare: true }), refused)
       ? "bare"
       : "context";
   }

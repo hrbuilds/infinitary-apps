@@ -675,6 +675,18 @@ export class InboxStore {
   }
 
   /**
+   * Its ladder ends at this attempt: a row not in flight counts `maxAttempts` spent, so the next
+   * sweep sets it aside as it does any spent row, whatever retries it had left.
+   */
+  spend(id: number, maxAttempts: number): void {
+    this.changed();
+    // i18n-exempt: SQL, never shown to a person
+    this.db
+      .prepare("UPDATE inbox SET attempts = MAX(attempts, ?) WHERE id = ? AND delivered_at IS NULL")
+      .run(maxAttempts, id);
+  }
+
+  /**
    * A steer the session accepted but no turn took in (it landed in the
    * turn's own tail): back to pending and due now, with the attempt it was
    * marked with given back - the delivery never happened, so it neither

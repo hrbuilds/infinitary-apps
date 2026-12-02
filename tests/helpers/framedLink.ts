@@ -39,7 +39,8 @@ export type Frame = {
  * `refusePrompts` prompts as the connection refuses an order past its frame; the rest are
  * delivered, and each prompt starts a turn there, answered once `answer` resolves. Each prompt
  * carries the summary rule `compaction` answers, the crew's own unless a test changes it, as the
- * placed sessions' link does (`PlacedSessions`).
+ * placed sessions' link does (`PlacedSessions`). It numbers its orders from `firstId`, as a
+ * connection that has already asked that many orders less one does.
  */
 export function framedPlaced(
   taskId: string,
@@ -49,11 +50,13 @@ export function framedPlaced(
     refusePrompts = 0,
     answer = async () => {},
     compaction = () => SESSION_COMPACTION,
+    firstId = 1,
   }: {
     refuseSteers?: number;
     refusePrompts?: number;
     answer?: () => Promise<void>;
     compaction?: () => SessionCompaction;
+    firstId?: number;
   } = {},
 ) {
   let refusing = refuseSteers;
@@ -68,7 +71,7 @@ export function framedPlaced(
     order: async (channel, args) => {
       const text = JSON.stringify({
         t: "invoke",
-        id: frames.length + 1,
+        id: firstId + frames.length,
         channel,
         args: invokeArgs(args),
       });

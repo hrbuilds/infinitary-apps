@@ -195,6 +195,41 @@ describe("the home's connection", () => {
     await mini.close();
   });
 
+  // The cap is on the whole frame the computer receives, its request id included, so the home
+  // weighs the order as numbered: at a two-digit id, a frame of exactly the cap goes and one byte
+  // more is refused unsent.
+  it("weighs an order at its own request id: a frame of exactly the cap goes, one byte more does not", async () => {
+    const at = await home();
+    const grant = await at.join("work", "Mini");
+    const mini = await connectClient(grant, {
+      answer: (_channel, args) => {
+        const [{ version, since, files }] = args as [
+          { version: string; since: number; files: unknown[] },
+        ];
+        return { personal: { version, since, files: files.length } };
+      },
+    });
+    const order = (bytes: number) => ({
+      version: "b".repeat(64),
+      since: 1,
+      files: [{ path: ".agents/skills/big/assets/a.bin", data: "A".repeat(bytes) }],
+    });
+    const ask = (bytes: number) =>
+      at.connection.ask(grant.deviceId, "inf:session:personal", [order(bytes)]);
+    while (mini.orders.length < 10) await ask(1);
+    const small = mini.orders.at(-1)!;
+    expect(small.id).toBe(10);
+    await expect(ask(1 + CONNECTION_MAX_FRAME_BYTES - small.bytes)).resolves.toMatchObject({
+      personal: { files: 1 },
+    });
+    expect(mini.orders.at(-1)).toEqual({ id: 11, bytes: CONNECTION_MAX_FRAME_BYTES });
+    await expect(ask(2 + CONNECTION_MAX_FRAME_BYTES - small.bytes)).rejects.toThrow(
+      /longer than any frame the connection takes/,
+    );
+    expect(mini.orders).toHaveLength(11);
+    await mini.close();
+  });
+
   it("gives work only to a computer whose version can hold a conversation", async () => {
     const at = await home();
     const grant = await at.join("work", "Mini");
