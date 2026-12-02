@@ -42,6 +42,7 @@ import {
   CAPTAIN_FILES_MISSING,
   guidanceOf,
   mapGuidance,
+  markUnfit,
   remarkGuidance,
   renderWake,
   replyWordsSpan,
@@ -699,9 +700,14 @@ export class CrewSteer {
         if (given.actor === "firstmate") {
           this.core.settling.approvals.resendStranded(taskId, (row, mark, scope) => {
             const kept = this.core.options.inbox.get(row);
-            if (!kept?.facts) return false;
+            if (!kept?.facts) return "gone";
+            // A row too long for any order to the computer its task runs on stays set aside, and
+            // holding, until the task runs elsewhere: sent there again it is only refused again.
+            const unfit = guidanceOf(kept.facts)?.unfit;
+            if (unfit !== undefined && unfit === this.core.options.tasks.get(taskId)?.deviceId)
+              return kept.escalatedAt !== null ? "kept" : "gone";
             const back = this.core.options.inbox.putBack(row, {
-              facts: remarkGuidance(kept.facts, mark, scope),
+              facts: markUnfit(remarkGuidance(kept.facts, mark, scope), undefined),
               ...(kept.ways ? { ways: kept.ways } : {}),
             });
             if (back) {
@@ -709,7 +715,7 @@ export class CrewSteer {
               putBack.push(row);
             }
             recovered ||= back;
-            return back;
+            return back ? "back" : "gone";
           });
           // A message these rows led when they went back before, still waiting, takes a mark
           // after theirs, so a declaration through their marks never passes it unread.
@@ -1005,12 +1011,13 @@ export class CrewSteer {
     prompt: string,
     context: number,
     order?: string,
+    taken?: () => void,
   ): void {
     const turn = (task.handedTurns ?? 0) + 1;
     task.handedTurns = turn;
     task.handedInputs = [
       ...(task.handedInputs ?? []).filter((given) => given.turn === turn - 1),
-      handedInput(prompt, rows, turn, order),
+      { ...handedInput(prompt, rows, turn, order), ...(taken ? { taken } : {}) },
     ];
     this.core.options.tasks.notePromptContext(task.id, rows, prompt, context);
   }
@@ -1033,6 +1040,7 @@ export class CrewSteer {
     const input = candidates.length === 1 ? candidates[0] : undefined;
     if (!input) return;
     task.turn.noteHeard(input);
+    input.taken?.();
     const note = inputNote(input.text, event.entry);
     // A steer recorded only once its session took it holds no event yet: noted then (`noteRead`).
     if (this.core.options.tasks.notePromptRows(task.id, input.rows, note) > 0)

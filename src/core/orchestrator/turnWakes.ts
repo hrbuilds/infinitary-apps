@@ -64,6 +64,8 @@ export type TurnFacts =
       excerpt: string;
       /** The newest captain's guidance mark among it, which holds the kept merge until it goes back on the lane. */
       stranded?: number;
+      /** Some of those words are too long for any order to the computer the task runs on. */
+      unfit?: true;
     }
   | {
       /** The quiet watchdog: a streaming turn with no events for this many minutes. */
@@ -297,7 +299,7 @@ export const TURN_WORDS: KindWords<TurnFacts> = {
     `[fm-op] task ${facts.task.id} "${facts.task.title}" failed: ${facts.error}`,
   "guidance-set-aside": (facts) =>
     // i18n-exempt: a wake served to the first mate, not shown to a person
-    `[fm-op] guidance for task ${facts.task.id} "${facts.task.title}" could not be delivered after ${facts.attempts} attempts and was set aside: ${facts.excerpt}.${facts.stranded !== undefined ? ` It carried the captain's words under their kept merge approval, so that merge waits until the task's crewmate reads them: your next steer_crewmate message to this task puts them back on its lane ahead of your message, so send it once the task can take messages again, and never send those words yourself.` : ""} You can interrupt the task or spawn a follow-up.`,
+    `[fm-op] guidance for task ${facts.task.id} "${facts.task.title}" could not be delivered after ${facts.attempts} attempts and was set aside: ${facts.excerpt}.${facts.stranded !== undefined ? ` It carried the captain's words under their kept merge approval, so that merge waits until the task's crewmate reads them: your next steer_crewmate message to this task puts them back on its lane ahead of your message, so send it once the task can take messages again, and never send those words yourself.${facts.unfit ? " Some of them, pictures included, are too large for one order to the computer the task runs on, so your message leaves them set aside while the task runs there: move_task it to another computer, such as this one, before that message, or tell the captain their kept merge waits on words that computer cannot take." : ""}` : ""} You can interrupt the task or spawn a follow-up.`,
   "possible-repetition": (facts) =>
     `${POSSIBLE_REPETITION_OPENING}${facts.task.id} "${facts.task.title}": ${facts.notice.toolName} returned the same result ${facts.notice.count} times for the same arguments, and ${REPETITION_OUTCOME_WORDS[facts.notice.outcome]}. First/latest call references: ${JSON.stringify({ first: facts.notice.first, latest: facts.notice.latest })}. Elapsed: ${Math.max(0, facts.notice.latest.at - facts.notice.first.at)} ms. Latest available usage reading (not a total): ${JSON.stringify(facts.usage)}. Missing fields and cost are unknown, not zero. Inspect the task. Repeated tests, rereads and polling may be useful. Judge against the original task before steering or interrupting within its scope. This observation is not a loop verdict or an automatic stop.`,
   quiet: (facts) =>

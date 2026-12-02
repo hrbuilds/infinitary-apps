@@ -362,6 +362,8 @@ export type HandedInput = {
   /** The turn it was handed in, counted by `TaskRuntime.handedTurns`. */
   turn: number;
   read?: string;
+  /** Called once, when the session's read names this input. */
+  taken?: () => void;
 };
 
 export type QueuedSteer = { inboxId: number; since: number; woken?: true };

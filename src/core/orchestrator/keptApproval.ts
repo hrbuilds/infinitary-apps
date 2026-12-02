@@ -768,24 +768,34 @@ export class KeptApproval {
    * hold its kept merge: each goes back on the lane, ahead of that message,
    * through `putBack` under the next mark, which holds the merge as any new
    * guidance does until the crewmate reads and declares it. A row no longer
-   * set aside (taken back, or gone with its lane) holds nothing more. Called
-   * in the transaction that records the first mate's message.
+   * set aside (taken back, or gone with its lane) holds nothing more; one
+   * `putBack` keeps set aside still holds. Called in the transaction that
+   * records the first mate's message.
    */
   resendStranded(
     taskId: string,
-    putBack: (row: number, mark: number, scope: string | undefined) => boolean,
+    putBack: (row: number, mark: number, scope: string | undefined) => "back" | "kept" | "gone",
   ): void {
     const record = this.host.tasks.get(taskId);
     const authorization = standingAuthorization(record?.delivery);
     const guidance = authorization?.guidance;
     if (!record || !authorization || !guidance?.stranded?.length) return;
     let latest = guidance.latest;
-    for (const entry of [...guidance.stranded].sort((a, b) => a.row - b.row))
-      if (putBack(entry.row, latest + 1, guidance.scope)) latest += 1;
+    const kept: typeof guidance.stranded = [];
+    for (const entry of [...guidance.stranded].sort((a, b) => a.row - b.row)) {
+      const outcome = putBack(entry.row, latest + 1, guidance.scope);
+      if (outcome === "back") latest += 1;
+      else if (outcome === "kept") kept.push(entry);
+    }
     this.host.tasks.delivery.recordPermissionRecords(taskId, {
       mergeAuthorization: {
         ...authorization,
-        guidance: { ...guidance, latest, at: this.host.now(), stranded: undefined },
+        guidance: {
+          ...guidance,
+          latest,
+          at: this.host.now(),
+          stranded: kept.length > 0 ? kept : undefined,
+        },
       },
     });
     if (latest > guidance.latest)

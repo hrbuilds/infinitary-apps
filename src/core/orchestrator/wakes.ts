@@ -157,6 +157,12 @@ type CarrierFacts =
        * crewmate reads this row, even while the lane sets it aside again.
        */
       leads?: number[];
+      /**
+       * The computer whose link refused this row alone as longer than one order it carries
+       * (`CrewWatch.escalateTaskGuidance`): set aside, it goes back only once its task runs
+       * elsewhere.
+       */
+      unfit?: string;
     };
 
 /**
@@ -526,12 +532,13 @@ export function guidanceMarkOf(facts: WakeFacts | undefined): number | undefined
 /** The guidance mark a lane row's message carries, with the approval scope it was numbered under. */
 export function guidanceOf(
   facts: WakeFacts | undefined,
-): { mark: number; scope?: string; leads?: number[] } | undefined {
+): { mark: number; scope?: string; leads?: number[]; unfit?: string } | undefined {
   if (facts?.kind === "kept-merge-guidance")
     return {
       mark: facts.mark,
       ...(facts.scope !== undefined ? { scope: facts.scope } : {}),
       ...(facts.leads !== undefined ? { leads: facts.leads } : {}),
+      ...(facts.unfit !== undefined ? { unfit: facts.unfit } : {}),
     };
   if (
     (facts?.kind === "attachments-kept" ||
@@ -554,13 +561,26 @@ export function remarkGuidance(
   scope?: string,
   leads?: number[],
 ): WakeFacts {
-  if (facts.kind === "kept-merge-guidance")
-    return {
-      ...facts,
-      mark,
-      ...(scope !== undefined ? { scope } : {}),
-      ...(leads !== undefined ? { leads } : {}),
-    };
+  return editMark(facts, (marked) => ({
+    ...marked,
+    mark,
+    ...(scope !== undefined ? { scope } : {}),
+    ...(leads !== undefined ? { leads } : {}),
+  }));
+}
+
+/** A lane row's message with the computer it is too long for (`unfit`), or with none. */
+export function markUnfit(facts: WakeFacts, device: string | undefined): WakeFacts {
+  return editMark(facts, ({ unfit: _unfit, ...marked }) =>
+    device !== undefined ? { ...marked, unfit: device } : marked,
+  );
+}
+
+function editMark(
+  facts: WakeFacts,
+  edit: (marked: Extract<WakeFacts, { kind: "kept-merge-guidance" }>) => WakeFacts,
+): WakeFacts {
+  if (facts.kind === "kept-merge-guidance") return edit(facts);
   if (
     (facts.kind === "attachments-kept" ||
       facts.kind === "attachments-dropped" ||
@@ -568,7 +588,7 @@ export function remarkGuidance(
       facts.kind === "responses-cancelled") &&
     typeof facts.guidance !== "string"
   )
-    return { ...facts, guidance: remarkGuidance(facts.guidance, mark, scope, leads) } as WakeFacts;
+    return { ...facts, guidance: editMark(facts.guidance, edit) } as WakeFacts;
   return facts;
 }
 

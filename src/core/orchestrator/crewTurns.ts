@@ -324,18 +324,21 @@ export class CrewTurns {
       const conversation = task.session?.sessionId;
       if (directions && conversation)
         task.directions = handedDirections(conversation, directions, served);
-      // Kept guidance is noted delivered once the session took it: a session on another computer
-      // takes it when that computer answers, and one its link refused stays waiting.
-      let noted = false;
-      const taken = () => {
-        if (noted) return;
-        noted = true;
-        this.noteKeptGuidance(task.id, ids, options.announce === true);
-      };
-      if (!task.session?.answersPrompts) taken();
-      this.core.steer.handPrompt(task, ids, served, served.length - lane, order);
-      if (task.session?.answersPrompts) await task.session.prompt(served, laneImages, order, taken);
-      else if (laneImages?.length) await task.session?.prompt(served, laneImages, order);
+      // Kept guidance is noted delivered once the session took it. A session on another computer
+      // took it only when its read names this prompt's order (`CrewSteer.readInput`): its answer
+      // comes for a turn an update stopped before its model, and can come after the turn ended.
+      const taken = () => this.noteKeptGuidance(task.id, ids, options.announce === true);
+      const readsLater = task.session?.answersPrompts === true;
+      if (!readsLater) taken();
+      this.core.steer.handPrompt(
+        task,
+        ids,
+        served,
+        served.length - lane,
+        order,
+        readsLater ? taken : undefined,
+      );
+      if (laneImages?.length) await task.session?.prompt(served, laneImages, order);
       else if (order) await task.session?.prompt(served, undefined, order);
       else await task.session?.prompt(served);
       if (this.core.disposed()) return;

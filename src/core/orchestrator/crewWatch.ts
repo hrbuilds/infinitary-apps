@@ -33,6 +33,7 @@ import {
   guidanceOf,
   laneText,
   laneTurnText,
+  markUnfit,
   renderWake,
   type WakeBody,
   withoutFiles,
@@ -621,10 +622,36 @@ export class CrewWatch {
     const title =
       this.core.tasks.get(taskId)?.title ?? this.core.options.tasks.get(taskId)?.title ?? taskId;
     const excerpt = capWithOverflow(laneText(rows.map(withoutFiles)), "escalate-guidance");
+    // A marked row its computer's link cannot carry even alone, words and pictures, keeps that
+    // computer (`unfit`): the first mate's next message leaves it set aside while the task runs
+    // there, rather than sending it to be refused again.
+    const session = this.core.tasks.get(taskId)?.session;
+    const device = this.core.options.tasks.get(taskId)?.deviceId ?? undefined;
+    const unfit = new Set(
+      session?.promptOverflow && device !== undefined
+        ? rows
+            .filter(
+              (row) =>
+                guidanceOf(row.facts) !== undefined &&
+                (session.promptOverflow?.(
+                  laneTurnText([row]),
+                  this.core.facts.rowPictures(taskId, [row]).images,
+                ) ?? 0) > 0,
+            )
+            .map((row) => row.id)
+        : [],
+    );
     // Setting the rows aside, the hold they leave and the first mate's wake commit together, so a
     // stop between them leaves no row set aside without its hold or its wake.
     this.core.options.inbox.transaction(() => {
-      for (const row of rows) this.core.options.inbox.markEscalated(row.id);
+      for (const row of rows) {
+        this.core.options.inbox.markEscalated(row.id);
+        if (unfit.has(row.id) && row.facts)
+          this.core.options.inbox.revise(row.id, {
+            facts: markUnfit(row.facts, device),
+            ...(row.ways ? { ways: row.ways } : {}),
+          });
+      }
       // The captain's guidance under a kept merge approval that cannot reach its crewmate holds
       // that approval until the first mate puts it back on the lane: no later mark the crewmate
       // declares can stand for words it never read, and the captain's click still stands.
@@ -641,6 +668,7 @@ export class CrewWatch {
             attempts: INBOX_ATTEMPT_MAX,
             excerpt,
             ...(stranded !== undefined ? { stranded } : {}),
+            ...(stranded !== undefined && unfit.size > 0 ? { unfit: true as const } : {}),
           },
         },
         "agent",

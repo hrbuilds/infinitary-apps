@@ -7,6 +7,8 @@ What the first mate is now told:
 
 - The `guidance-set-aside` wake, when the set-aside guidance carried the captain's words under their kept merge approval, adds one sentence: that merge waits until the task's crewmate reads them, and the first mate's next `steer_crewmate` message to the task puts them back on its lane ahead of that message, so it sends one once the task can take messages, and never sends those words itself.
 
+- When some of those words, pictures included, are too large for one order to the computer the task runs on, the same wake adds that the first mate's message leaves them set aside while the task runs there, and that it can `move_task` the task to another computer first or tell the captain their kept merge waits on them.
+
 Before, the host ended the approval in front and every queued approval, so the captain had to approve again.
 Now the approval stands and each set-aside row holds its merge, whatever later mark is declared, until the first mate's next message to the task puts that row back on the lane under a new mark, which holds the merge until the crewmate reads and declares it.
 The first mate's own words never count as the captain's: only the original rows carry them.
@@ -14,5 +16,6 @@ The first mate's own words never count as the captain's: only the original rows 
 Each rule this revision adds names its one home:
 
 - That the next message puts the set-aside words back, and that the first mate never sends them itself: the `guidance-set-aside` wake.
+- That words too large for the task's computer stay set aside there, and the two ways on: the `guidance-set-aside` wake.
 
-No served sentence is removed or altered, and the fixed context does not grow: the sentence rides only that wake.
+No served sentence is removed or altered, and the fixed context does not grow: both sentences ride only that wake.
