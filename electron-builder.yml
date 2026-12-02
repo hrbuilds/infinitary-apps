@@ -83,7 +83,7 @@ extraResources:
     to: licenses/claude-agent-sdk-LICENSE.md
   - from: vendor/load-bin
     to: load-bin
-    filter: [infinitary-load-supervisor]
+    filter: [infinitary-load-supervisor, infinitary-fseventsd-restart]
   - from: packaging/app-update.yml
     to: app-update.yml
   - from: packaging/generated/self-source

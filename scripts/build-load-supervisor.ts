@@ -17,6 +17,10 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** Like the git launcher: built for both Mac chips; Linux builds its own executable. */
 export function compileLoadSupervisor(out: string, universal = false): void {
+  compileNative("scripts/load-supervisor.c", out, universal);
+}
+
+function compileNative(source: string, out: string, universal: boolean): void {
   mkdirSync(dirname(out), { recursive: true });
   const minimum = /^\s+minimumSystemVersion:\s*"([\d.]+)"/m.exec(
     readFileSync(resolve(root, "electron-builder.yml"), "utf8"),
@@ -28,14 +32,14 @@ export function compileLoadSupervisor(out: string, universal = false): void {
   // Apple's clang leaves an empty folder in TMPDIR for each chip's compile
   // and link of a two-chip build, so the compiler gets a temp folder of its
   // own that goes with it; a test run's temp root must end empty.
-  const scratch = mkdtempSync(join(tmpdir(), "load-supervisor-build-"));
+  const scratch = mkdtempSync(join(tmpdir(), "native-helper-build-"));
   try {
     const result = spawnSync(command, [
       ...flags, "-O2", "-Wall", "-Wextra", "-Werror", "-o", out,
-      resolve(root, "scripts/load-supervisor.c"),
+      resolve(root, source),
     ], { encoding: "utf8", env: { ...process.env, TMPDIR: scratch } });
     if (result.status !== 0)
-      throw new Error(`Could not build the load supervisor: ${result.error?.message ?? result.stderr}`);
+      throw new Error(`Could not build ${source}: ${result.error?.message ?? result.stderr}`);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
@@ -45,17 +49,31 @@ export function buildLoadSupervisor(): void {
   // Windows has no fork or process groups: a heavy run there runs its program
   // in a Windows job of its own with no supervisor (docs/heavy-runs.md, "On Windows").
   if (process.platform === "win32") return;
-  const out = resolve(root, "vendor/load-bin/infinitary-load-supervisor");
+  buildNative("scripts/load-supervisor.c", "infinitary-load-supervisor", process.platform === "darwin");
+}
+
+/**
+ * The automatic fseventsd restart's program (scripts/fseventsd-restart.c),
+ * Mac only. It ships in `load-bin` beside the load supervisor, where the
+ * release signs every program with the app's identity.
+ */
+export function buildFseventsdRestartHelper(): void {
+  if (process.platform !== "darwin") return;
+  buildNative("scripts/fseventsd-restart.c", "infinitary-fseventsd-restart", true);
+}
+
+function buildNative(source: string, name: string, universal: boolean): void {
+  const out = resolve(root, "vendor/load-bin", name);
   const stamp = `${out}.source`;
   const want = createHash("sha256")
-    .update(readFileSync(resolve(root, "scripts/load-supervisor.c")))
+    .update(readFileSync(resolve(root, source)))
     .update(readFileSync(resolve(root, "scripts/build-load-supervisor.ts")))
     .update(readFileSync(resolve(root, "electron-builder.yml")))
     .update(process.platform).digest("hex");
   if (existsSync(out) && existsSync(stamp) && readFileSync(stamp, "utf8") === want) return;
   const partial = `${out}.${process.pid}.partial`;
   try {
-    compileLoadSupervisor(partial, process.platform === "darwin");
+    compileNative(source, partial, universal);
     renameSync(partial, out);
     writeFileSync(stamp, want);
   } finally {

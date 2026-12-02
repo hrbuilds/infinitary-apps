@@ -7,7 +7,7 @@ import {
 } from "@shared/resources";
 import { hostEnv } from "../hostEnv";
 import { hostPlatform } from "../platform";
-import { autoRestartInstall, withAutomaticRestart } from "./fseventsdAutoRestart";
+import { autoRestartInstall, shippedHelper, withAutomaticRestart } from "./fseventsdAutoRestart";
 import { FSEVENTSD_PATH, fseventsdFixture, readFseventsd } from "./fseventsdReading";
 import { footprintOver, quote } from "./fseventsdShell";
 
@@ -82,7 +82,8 @@ export async function requestFseventsdRestart(
   expected: Pick<FseventsdReading, "pid" | "started">,
   fixture?: string,
   fixturePrompt = false,
-  automatic = false,
+  /** The app's own automatic-restart helper, when the order also turns the job on. */
+  automaticHelper?: string,
 ): Promise<FseventsdRestartResult> {
   if (hostPlatform() !== "darwin") return "failed";
   const current = await (fixture ? fseventsdFixture(fixture)() : readFseventsd());
@@ -103,7 +104,9 @@ export async function requestFseventsdRestart(
       ? `/usr/bin/printf %s ${current.footprintBytes}`
       : fseventsdRestartCommand(current, macRestartTools, true);
     const command =
-      automatic && !fixture ? withAutomaticRestart(restart, autoRestartInstall()) : restart;
+      automaticHelper && !fixture
+        ? withAutomaticRestart(restart, autoRestartInstall(await shippedHelper(automaticHelper)))
+        : restart;
     const { stdout } = await exec("/usr/bin/osascript", ["-e", script, command], {
       env: hostEnv(),
       maxBuffer: 32_768,

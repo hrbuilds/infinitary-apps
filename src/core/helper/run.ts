@@ -75,7 +75,7 @@ import type { HostChildSpawner, HostKeychain } from "../host";
 import { hostEnv } from "../hostEnv";
 import type { MediaProbe, TypefaceProbe } from "../pi/cardImages";
 import type { DiskDiscovery } from "../placed/diskVolumes";
-import { withAutomatic } from "../placed/fseventsdAutoRestart";
+import { readAutoRestart, withAutomatic } from "../placed/fseventsdAutoRestart";
 import { fseventsdFixture, fseventsdSampler, readFseventsd } from "../placed/fseventsdReading";
 import { requestFseventsdRestart } from "../placed/fseventsdRestart";
 import { type LoadLine, workLoadLine } from "../placed/loadLine";
@@ -174,6 +174,12 @@ export type StartHelperOptions = {
    * as it is.
    */
   gitAskpass?: string;
+  /**
+   * The app's own automatic fseventsd restart program on a Mac, which turning
+   * the job on copies for root and every reading compares root's copy with.
+   * Without it the reading reports the job off and the order cannot turn it on.
+   */
+  fseventsdHelper?: string;
   /**
    * This Mac's saved passwords, where Claude Code keeps its login: a Claude
    * sign-in looks there for the login already here, and its allowance is
@@ -435,7 +441,11 @@ export function startHelper(options: StartHelperOptions): StartHelperOutcome {
       ? fseventsdFixture(fileEventsFixture)
       : isolatedResources
         ? undefined
-        : fseventsdSampler(withAutomatic(readFseventsd)),
+        : fseventsdSampler(
+            withAutomatic(readFseventsd, async () =>
+              options.fseventsdHelper ? readAutoRestart(options.fseventsdHelper) : undefined,
+            ),
+          ),
     processes: readProcesses,
     disk: {
       discovery: options.diskDiscovery,
@@ -1102,7 +1112,7 @@ export function startHelper(options: StartHelperOptions): StartHelperOutcome {
           expected,
           fileEventsFixture,
           fileEventsFixturePrompt,
-          turnOn?.automatic === true,
+          turnOn?.automatic === true ? options.fseventsdHelper : undefined,
         );
       }
       if (channel === RESOURCE_ORDER) {

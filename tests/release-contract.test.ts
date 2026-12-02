@@ -15,6 +15,7 @@ import {
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { buildFseventsdRestartHelper } from "../scripts/build-load-supervisor.ts";
 import { ARCHES, manifestEntry } from "../scripts/ensure-bundled-git.ts";
 import { SIGNING_TEAMS } from "../scripts/release-signing-team.ts";
 import { PUBLIC_RELEASE_NAMES } from "../src/core/update/releaseSource";
@@ -735,6 +736,14 @@ describe("verify-app single-arch allowance is mac.x64ArchFiles", () => {
     writeFileSync(askpass, readFileSync(join(root, "resources", "git-askpass")));
     chmodSync(askpass, 0o755);
     plantAppGit(contents);
+    buildFseventsdRestartHelper();
+    mkdirSync(join(contents, "Resources", "load-bin"));
+    const helper = join(contents, "Resources", "load-bin", "infinitary-fseventsd-restart");
+    writeFileSync(
+      helper,
+      readFileSync(join(root, "vendor", "load-bin", "infinitary-fseventsd-restart")),
+    );
+    chmodSync(helper, 0o755);
     const koffi = createRequire(require.resolve("koffi"));
     const addons: string[] = [];
     for (const name of koffiDarwinPackages()) {
@@ -764,7 +773,7 @@ describe("verify-app single-arch allowance is mac.x64ArchFiles", () => {
       const result = verifyApp(fixtureApp());
       expect(result.stderr).toBe("");
       expect(result.status).toBe(0);
-      expect(result.stdout).toContain("7 Mach-O files, 4 single-arch under mac.x64ArchFiles");
+      expect(result.stdout).toContain("8 Mach-O files, 4 single-arch under mac.x64ArchFiles");
       expect(result.stdout).toMatch(/, git version \d+\.\d+\.\d+\)$/m);
     },
   );
@@ -780,6 +789,21 @@ describe("verify-app single-arch allowance is mac.x64ArchFiles", () => {
       "the background file (Contents/MacOS/Infinitary Background) is missing or not executable",
     );
   });
+
+  it.skipIf(!darwin)(
+    "fails a bundle without the automatic fseventsd restart program, naming it",
+    () => {
+      // docs/fseventsd.md, "Automatic restart": the opt-in job runs this program, and Login Items
+      // names the job after its release signature.
+      const app = fixtureApp();
+      rmSync(join(app, "Contents/Resources/load-bin/infinitary-fseventsd-restart"));
+      const result = verifyApp(app);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(
+        "the automatic fseventsd restart program (Contents/Resources/load-bin/infinitary-fseventsd-restart) is missing or not executable",
+      );
+    },
+  );
 
   it.skipIf(!darwin)("fails a background file built for one chip only", () => {
     const app = fixtureApp();

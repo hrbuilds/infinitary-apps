@@ -77,6 +77,11 @@ plist_get() {
 # be on disk outside the archive and executable.
 [[ -x "$APP_DIR/Contents/Resources/git-askpass" ]] \
   || fail "the git helper (Contents/Resources/git-askpass) is missing or not executable"
+# The automatic fseventsd restart's job runs this program, and macOS names its
+# Login Items entry after the program's signature (docs/fseventsd.md).
+FSEVENTSD_HELPER="$APP_DIR/Contents/Resources/load-bin/infinitary-fseventsd-restart"
+[[ -x "$FSEVENTSD_HELPER" ]] \
+  || fail "the automatic fseventsd restart program (Contents/Resources/load-bin/infinitary-fseventsd-restart) is missing or not executable"
 # The app's own git (docs/forge.md): scripts/check-bundled-git.sh, the one
 # check the package smoke (verify.yml) runs on the dev bundle too.
 BUNDLED_GIT_VERSION="$("$SCRIPT_DIR/check-bundled-git.sh" "$APP_DIR")" || exit 1
@@ -182,6 +187,7 @@ check_signature() {
 check_signature "$APP_DIR"
 check_signature "$APP_DIR/Contents/MacOS/$EXPECTED_EXECUTABLE"
 check_signature "$APP_DIR/Contents/MacOS/$BACKGROUND_EXECUTABLE"
+check_signature "$FSEVENTSD_HELPER"
 while IFS= read -r -d '' helper; do
   check_signature "$helper"
 done < <(find "$APP_DIR/Contents/Frameworks" -maxdepth 1 -name "*.app" -print0)

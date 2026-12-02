@@ -13,13 +13,21 @@ import releaseIdentity from "../../packaging/release-identity.json" with { type:
  * without a manual reinstall (docs/alpha.md, "Moving releases to another Apple team").
  * Imported by plain Node too, so it reads nothing but the identity file.
  */
-// i18n-exempt: code-signing requirement language that codesign reads, never shown
-export const RELEASE_REQUIREMENT = [
-  "anchor apple generic",
-  `identifier "${releaseIdentity.bundleId}"`,
-  "certificate 1[field.1.2.840.113635.100.6.2.6] exists",
-  "certificate leaf[field.1.2.840.113635.100.6.1.13] exists",
-  `(${releaseIdentity.acceptedTeamIds.map((team) => `certificate leaf[subject.OU] = "${team}"`).join(" or ")})`,
-].join(" and ");
+export const RELEASE_REQUIREMENT = releaseRequirementFor(releaseIdentity.bundleId);
+
+/**
+ * The same requirement for another file a release signs, which carries its own
+ * identifier: electron-builder signs a program in `load-bin` under its file name.
+ */
+export function releaseRequirementFor(identifier: string): string {
+  // i18n-exempt: code-signing requirement language that codesign reads, never shown
+  return [
+    "anchor apple generic",
+    `identifier "${identifier}"`,
+    "certificate 1[field.1.2.840.113635.100.6.2.6] exists",
+    "certificate leaf[field.1.2.840.113635.100.6.1.13] exists",
+    `(${releaseIdentity.acceptedTeamIds.map((team) => `certificate leaf[subject.OU] = "${team}"`).join(" or ")})`,
+  ].join(" and ");
+}
 
 export const RELEASE_DESIGNATED_REQUIREMENT = `designated => ${RELEASE_REQUIREMENT}`;

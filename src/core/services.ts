@@ -91,6 +91,7 @@ import { readKeptValidationEvidence } from "./pi/validationEvidence";
 import { AutomaticPlacement } from "./placed/automaticPlacement";
 import { computerChooser } from "./placed/computerChoice";
 import { attachComputerNotices } from "./placed/computerNotices";
+import { fseventsdHelperPath } from "./placed/fseventsdAutoRestart";
 import { FseventsdCards } from "./placed/fseventsdCards";
 import { requestFseventsdRestart } from "./placed/fseventsdRestart";
 import type { PlacedBrowsers } from "./placed/placedBrowsers";
@@ -1380,7 +1381,7 @@ export async function createServices(
           { pid, started },
           standIns.fseventsdFixture,
           standIns.fseventsdFixturePrompt,
-          automatic,
+          automatic ? fseventsdHelperPath(host.app) : undefined,
         );
       }
       const raw = await workDevices.ask(

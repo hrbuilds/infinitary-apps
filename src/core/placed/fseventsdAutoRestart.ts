@@ -1,7 +1,10 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { lstat, open, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { APP_IDENTITIES, OWN_IDENTITY } from "@shared/codeNames";
+import { releaseRequirementFor } from "@shared/releaseRequirement";
 import {
   FSEVENTSD_AUTO_RESTART_BYTES,
   type FseventsdAutomatic,
@@ -24,7 +27,8 @@ export const AUTO_RESTART_LABEL = `${APP_IDENTITIES[OWN_IDENTITY].bundleId}.fsev
  * the account runs can change what the job runs or where it writes.
  */
 export const autoRestartPaths = {
-  script: `/Library/PrivilegedHelperTools/${AUTO_RESTART_LABEL}`,
+  helper: `/Library/PrivilegedHelperTools/${AUTO_RESTART_LABEL}`,
+  script: `/Library/PrivilegedHelperTools/${AUTO_RESTART_LABEL}.sh`,
   plist: `/Library/LaunchDaemons/${AUTO_RESTART_LABEL}.plist`,
   log: `/Library/Logs/${AUTO_RESTART_LABEL}.log`,
 };
@@ -81,7 +85,32 @@ export function fseventsdJobScript(tools = jobTools): string {
   ].join("\n");
 }
 
-export function fseventsdJobPlist(script = autoRestartPaths.script): string {
+/** The program the release signs and ships in the app's `load-bin` (scripts/fseventsd-restart.c). */
+export const FSEVENTSD_HELPER_NAME = "infinitary-fseventsd-restart";
+
+/**
+ * This build's own helper: beside the archive in an installed app, in the
+ * checkout's vendor/ otherwise, where only the person's local identity signs
+ * it and macOS names the entry an unidentified developer's.
+ */
+export function fseventsdHelperPath(app: {
+  packaged: boolean;
+  resourcesDir: string;
+  appDir: string;
+}): string {
+  return app.packaged
+    ? join(app.resourcesDir, "load-bin", FSEVENTSD_HELPER_NAME)
+    : join(app.appDir, "vendor", "load-bin", FSEVENTSD_HELPER_NAME);
+}
+
+/**
+ * launchd runs the signed helper, which hands the script to the system shell:
+ * macOS names the Login Items entry after the program a job runs, and with
+ * the app's bundle id beside it lists the entry under Infinitary.
+ */
+export function fseventsdJobPlist(
+  paths: Pick<typeof autoRestartPaths, "helper" | "script"> = autoRestartPaths,
+): string {
   // i18n-exempt: a launchd property list.
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -91,8 +120,12 @@ export function fseventsdJobPlist(script = autoRestartPaths.script): string {
   <string>${AUTO_RESTART_LABEL}</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/bin/sh</string>
-    <string>${script}</string>
+    <string>${paths.helper}</string>
+    <string>${paths.script}</string>
+  </array>
+  <key>AssociatedBundleIdentifiers</key>
+  <array>
+    <string>${APP_IDENTITIES[OWN_IDENTITY].bundleId}</string>
   </array>
   <key>StartInterval</key>
   <integer>${INTERVAL_SECONDS}</integer>
@@ -103,13 +136,28 @@ export function fseventsdJobPlist(script = autoRestartPaths.script): string {
 `;
 }
 
+/** The app's own copy of the helper and its SHA-256, which the install holds root's copy to. */
+export type FseventsdHelper = { source: string; sha256: string };
+
+export async function shippedHelper(source: string): Promise<FseventsdHelper> {
+  return {
+    source,
+    sha256: createHash("sha256")
+      .update(await readFile(source))
+      .digest("hex"),
+  };
+}
+
 /**
  * The administrator step that turns the job on: every file is written whole
- * from this build's fixed text, owned by root and writable by nobody else,
- * then launchd loads the job again.
+ * from this build's fixed text, or copied from the app's helper and checked
+ * against the digest read when the command was built, owned by root and
+ * writable by nobody else, then launchd loads the job again. A helper that
+ * changed in between stops the step before anything is replaced.
  */
-export function autoRestartInstall(paths = autoRestartPaths): string {
+export function autoRestartInstall(helper: FseventsdHelper, paths = autoRestartPaths): string {
   const { script, plist, log } = paths;
+  const copied = quote(`${paths.helper}.new`);
   const owned = (file: string, mode: string) =>
     `/usr/sbin/chown root:wheel ${quote(`${file}.new`)}; /bin/chmod ${mode} ${quote(`${file}.new`)}; /bin/mv -f ${quote(`${file}.new`)} ${quote(file)}`;
   // i18n-exempt: a machine-readable command for the system shell.
@@ -117,10 +165,14 @@ export function autoRestartInstall(paths = autoRestartPaths): string {
     "set -e",
     "umask 022",
     "/bin/mkdir -p /Library/PrivilegedHelperTools",
-    `/bin/rm -f ${quote(`${script}.new`)} ${quote(`${plist}.new`)}`,
+    `/bin/rm -f ${copied} ${quote(`${script}.new`)} ${quote(`${plist}.new`)}`,
+    // -X leaves the download's quarantine and other attributes behind.
+    `/bin/cp -X ${quote(helper.source)} ${copied}`,
+    `[ "$(/usr/bin/shasum -a 256 ${copied} | /usr/bin/cut -d ' ' -f 1)" = ${quote(helper.sha256)} ]`,
+    owned(paths.helper, "755"),
     `printf %s ${quote(fseventsdJobScript())} > ${quote(`${script}.new`)}`,
     owned(script, "755"),
-    `printf %s ${quote(fseventsdJobPlist(script))} > ${quote(`${plist}.new`)}`,
+    `printf %s ${quote(fseventsdJobPlist(paths))} > ${quote(`${plist}.new`)}`,
     owned(plist, "644"),
     `if [ -L ${quote(log)} ] || [ ! -f ${quote(log)} ]; then /bin/rm -f ${quote(log)}; : > ${quote(log)}; fi`,
     `/usr/sbin/chown root:wheel ${quote(log)}; /bin/chmod 644 ${quote(log)}`,
@@ -143,13 +195,16 @@ export function withAutomaticRestart(restart: string, install: string): string {
 /** The one administrator line that turns the job off; the log stays. */
 export function autoRestartOffLine(paths = autoRestartPaths): string {
   // i18n-exempt: a machine-readable command for the system shell.
-  return `/usr/bin/sudo /bin/sh -c ${quote(`/bin/launchctl bootout system/${AUTO_RESTART_LABEL}; /bin/rm -f ${paths.plist} ${paths.script}`)}`;
+  return `/usr/bin/sudo /bin/sh -c ${quote(`/bin/launchctl bootout system/${AUTO_RESTART_LABEL}; /bin/rm -f ${paths.plist} ${paths.script} ${paths.helper}`)}`;
 }
 
-async function rootOwned(file: string, expected?: string): Promise<boolean> {
+async function rootOwned(file: string, expected?: string | Buffer): Promise<boolean> {
   const stat = await lstat(file);
   if (!stat.isFile() || stat.uid !== 0 || (stat.mode & 0o022) !== 0) return false;
-  return expected === undefined || (await readFile(file, "utf8")) === expected;
+  if (expected === undefined) return true;
+  return typeof expected === "string"
+    ? (await readFile(file, "utf8")) === expected
+    : (await readFile(file)).equals(expected);
 }
 
 /** The log's last line, `<seconds>\t<restarted|failed>\t<pid>\t<bytes>`. */
@@ -198,15 +253,45 @@ async function jobLoaded(): Promise<boolean> {
   );
 }
 
-/** Reads the job's state without administrator rights; undefined off macOS. */
+/**
+ * Whether a release of Infinitary signed this program. Every release signs it
+ * with a fresh timestamp, so a copy an earlier release installed differs from
+ * this build's in its bytes and still passes; codesign reads it without
+ * administrator rights.
+ */
+async function releaseSigned(file: string): Promise<boolean> {
+  return exec(
+    "/usr/bin/codesign",
+    ["--verify", "--strict", `-R=${releaseRequirementFor(FSEVENTSD_HELPER_NAME)}`, file],
+    { env: hostEnv({ LC_ALL: "C" }), timeout: 3_500 },
+  ).then(
+    () => true,
+    () => false,
+  );
+}
+
+/** Root's copy of the program: this build's own, or any a release signed. */
+async function helperInPlace(file: string, helperSource: string, signed: typeof releaseSigned) {
+  if (await rootOwned(file, await readFile(helperSource))) return true;
+  return (await rootOwned(file)) && (await signed(file));
+}
+
+/**
+ * Reads the job's state without administrator rights; undefined off macOS.
+ * `helperSource` is this app's own helper, which a copy from a build signed
+ * only on this computer must match byte for byte.
+ */
 export async function readAutoRestart(
+  helperSource: string,
   paths = autoRestartPaths,
   loaded = jobLoaded,
+  signed = releaseSigned,
 ): Promise<FseventsdAutomatic | undefined> {
   if (hostPlatform() !== "darwin") return undefined;
   const files = await Promise.all([
+    helperInPlace(paths.helper, helperSource, signed),
     rootOwned(paths.script, fseventsdJobScript()),
-    rootOwned(paths.plist, fseventsdJobPlist(paths.script)),
+    rootOwned(paths.plist, fseventsdJobPlist(paths)),
   ]).then(
     (owned) => owned.every(Boolean),
     () => false,
@@ -219,7 +304,7 @@ export async function readAutoRestart(
 /** A reading of the daemon with the Mac's automatic restart beside it. */
 export function withAutomatic(
   read: () => Promise<FseventsdReading | undefined>,
-  automatic = readAutoRestart,
+  automatic: () => Promise<FseventsdAutomatic | undefined>,
 ): () => Promise<FseventsdReading | undefined> {
   return async () => {
     const reading = await read();

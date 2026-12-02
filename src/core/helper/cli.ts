@@ -71,6 +71,8 @@ export type CliContext = {
   place: HelperPlace;
   /** The app's own git helper, which every git it starts answers a host's sign-in with. */
   gitAskpass?: string;
+  /** The app's own automatic fseventsd restart program, on a Mac (`placed/fseventsdAutoRestart.ts`). */
+  fseventsdHelper?: string;
   /**
    * Where this build keeps the app's own git (`workspace/bundledGit.ts`),
    * which every git it starts runs, as the app's own does; absent, every
@@ -528,6 +530,7 @@ export async function runCli(args: readonly string[], context: CliContext): Prom
         ...(verifier ? { verifier } : {}),
         background: inBackground ? { context: inBackground, env: context.backgroundEnv } : null,
         ...(context.gitAskpass ? { gitAskpass: context.gitAskpass } : {}),
+        ...(context.fseventsdHelper ? { fseventsdHelper: context.fseventsdHelper } : {}),
         ...(context.keychain ? { keychain: context.keychain } : {}),
         ...(context.standbyLock ? { standbyLock: context.standbyLock } : {}),
         ...(context.probeMedia ? { probeMedia: context.probeMedia } : {}),

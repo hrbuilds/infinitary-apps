@@ -1,10 +1,12 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { buildFseventsdRestartHelper } from "../../../scripts/build-load-supervisor";
 import { scratchDir } from "../../../tests/helpers/scratchDirs";
 import { hostEnv } from "../hostEnv";
 import {
+  fseventsdHelperPath,
   fseventsdJobPlist,
   fseventsdJobScript,
   jobTools,
@@ -18,6 +20,7 @@ import { FSEVENTSD_PATH } from "./fseventsdReading";
 // ps's actual row for the copy observed in that incident.
 const row = `Tue Dec  1 18:11:29 2026         1     0 ${FSEVENTSD_PATH}`;
 const NOW = 1_796_000_000;
+const repoRoot = resolve(__dirname, "../../..");
 
 type Case = {
   /** The log's last line before the run, or undefined for no log. */
@@ -255,15 +258,59 @@ describe("the automatic restart's log as the app reads it", () => {
     async () => {
       const root = scratchDir("infinitary-fseventsd-reader-");
       const paths = {
-        script: join(root, "job"),
+        helper: join(root, "job"),
+        script: join(root, "job.sh"),
         plist: join(root, "job.plist"),
         log: join(root, "job.log"),
       };
+      const shipped = join(root, "shipped-helper");
+      writeFileSync(shipped, "helper bytes");
+      writeFileSync(paths.helper, "helper bytes");
       writeFileSync(paths.script, fseventsdJobScript());
-      writeFileSync(paths.plist, fseventsdJobPlist(paths.script));
+      writeFileSync(paths.plist, fseventsdJobPlist(paths));
       writeFileSync(paths.log, `${NOW}\trestarted\t3385\t80530636800\n`);
       // launchd is answered as holding the job, so only the files' owner can make it read off.
-      expect(await readAutoRestart(paths, async () => true)).toEqual({ on: false });
+      expect(await readAutoRestart(shipped, paths, async () => true)).toEqual({ on: false });
     },
   );
+});
+
+// The captain's answer on the Login Items question: the job runs a signed Infinitary program, and
+// the goal's "takes no input": it runs only the script its root-owned definition names, with no
+// environment value of whoever started it.
+describe.skipIf(process.platform !== "darwin")("the automatic restart's program", () => {
+  const helper = (() => {
+    let built: string | undefined;
+    return () => {
+      if (built) return built;
+      buildFseventsdRestartHelper();
+      built = fseventsdHelperPath({ packaged: false, resourcesDir: "", appDir: repoRoot });
+      return built;
+    };
+  })();
+
+  function run(args: string[]) {
+    const root = scratchDir("infinitary-fseventsd-helper-");
+    const script = join(root, "job.sh");
+    const seen = join(root, "seen");
+    writeFileSync(script, `printf '%s|%s|%s' "$PATH" "\${JOB_SECRET-unset}" "$#" > ${seen}\n`);
+    const status = spawnSync(
+      helper(),
+      args.map((arg) => arg.replace("SCRIPT", script)),
+      {
+        env: hostEnv({ JOB_SECRET: "from the account" }),
+      },
+    ).status;
+    return { status, seen: existsSync(seen) ? readFileSync(seen, "utf8") : undefined };
+  }
+
+  it("runs the named script with the system's search path and nothing else passed on", () => {
+    expect(run(["SCRIPT"])).toEqual({ status: 0, seen: "/usr/bin:/bin:/usr/sbin:/sbin|unset|0" });
+  });
+
+  it("runs nothing without exactly one absolute script path", () => {
+    expect(run([])).toEqual({ status: 64, seen: undefined });
+    expect(run(["SCRIPT", "extra"])).toEqual({ status: 64, seen: undefined });
+    expect(run(["job.sh"])).toEqual({ status: 64, seen: undefined });
+  });
 });

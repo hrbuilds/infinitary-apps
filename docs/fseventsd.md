@@ -30,18 +30,23 @@ It does not reopen other applications’ watches.
 Automatic restart is off until the person turns it on for one Mac, and it stays per Mac.
 The restart card offers Restart and keep it in check beside Restart on a Mac whose reading says the job is off; a computer built before it, whose reading carries no automatic field, is offered only Restart.
 That button restarts the service and turns the job on in the same macOS administrator prompt, so it works only on that Mac's own screen; from another computer the card says to press it there.
-It is the only place to turn the job on, and the one administrator line the card shows turns it off: `sudo /bin/sh -c '/bin/launchctl bootout system/com.getinfinitary.infinitary.fseventsd-restart; /bin/rm -f /Library/LaunchDaemons/com.getinfinitary.infinitary.fseventsd-restart.plist /Library/PrivilegedHelperTools/com.getinfinitary.infinitary.fseventsd-restart'`.
+It is the only place to turn the job on, and the one administrator line the card shows turns it off: `sudo /bin/sh -c '/bin/launchctl bootout system/com.getinfinitary.infinitary.fseventsd-restart; /bin/rm -f /Library/LaunchDaemons/com.getinfinitary.infinitary.fseventsd-restart.plist /Library/PrivilegedHelperTools/com.getinfinitary.infinitary.fseventsd-restart.sh /Library/PrivilegedHelperTools/com.getinfinitary.infinitary.fseventsd-restart'`.
 Turning it on adds a system job by the person's choice, where starting Infinitary at boot on a Mac deliberately needs no administrator (`docs/run.md`, "Starting at boot").
 
-The job is fixed text this build writes whole (`src/core/placed/fseventsdAutoRestart.ts`): the script in `/Library/PrivilegedHelperTools`, its launchd definition in `/Library/LaunchDaemons` and its log in `/Library/Logs`, each owned by root and writable by nobody else, in folders only root can write.
-It takes no argument, setting or file Infinitary or the account could change, so nothing the app sends reaches what root runs.
+The job is fixed text this build writes whole (`src/core/placed/fseventsdAutoRestart.ts`) and one small program it copies: the program and the script in `/Library/PrivilegedHelperTools`, its launchd definition in `/Library/LaunchDaemons` and its log in `/Library/Logs`, each owned by root and writable by nobody else, in folders only root can write.
+The job runs the program (`scripts/fseventsd-restart.c`), which hands the script its definition names to the system shell with nothing else passed on.
+Login Items names a job after the signed program it runs, so the release signs this program with the app's identity and the definition names the app's bundle id; Login Items then lists the job under Infinitary, while a build from source, signed only on the person's computer, reads as an unidentified developer's.
+The program ships in the app's `load-bin`, and the release gate (`scripts/verify-app.sh`) refuses a build whose copy lacks the release signature.
+The install copies it and checks the copy against the SHA-256 Infinitary read when it built the command, so a copy changed in between stops the step before anything is replaced.
+Every release signs the program afresh, so after an update root's copy differs from the new build's and still reads as on by its release signature.
+It reads no setting or file Infinitary or the account could change, and its one argument comes from its root-owned definition, so nothing the app sends reaches what root runs.
 Every five minutes launchd runs it, the first time one interval after it loads, so a restart in the same prompt has finished first; one label serves every build on the Mac.
 Each run reads the system's own fseventsd (parent launchd, owner root, its system path) and its footprint as `top` reports it.
 Past 2 GB, and at least a day after the last attempt its log names, it saves a ten-second sample in a private folder under `/private/var/tmp`, rereads the same copy and its footprint, stops it for launchd to start a fresh copy, and appends one line: the time, `restarted`, the process number and the footprint.
 A sample that fails leaves the service running and appends a `failed` line, so the next attempt waits a day.
 A link in place of the log stops the run before it writes.
 
-Every Mac's reading says, without administrator access, whether the job is on (its script and launchd definition match this build's text and belong to root, and launchd holds it) and the log's last line.
+Every Mac's reading says, without administrator access, whether the job is on (its program is this build's own or one a release of Infinitary signed, its script and launchd definition match this build's text, all three belong to root, and launchd holds it) and the log's last line.
 When the person chose Restart and keep it in check and the next reading says the job is off, the recovered card says it did not turn on.
 A restarted line Infinitary has not seen raises one note naming the Mac, what the old copy held and, once read, what the new copy uses, with the line that turns the job off.
 A line already a day old the first time it is read is history and raises nothing.

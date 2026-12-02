@@ -7,6 +7,7 @@ import { buildIdentityOf } from "@core/helper/sourceBuild";
 import { watchRunStop } from "@core/helper/windowsTask";
 import { helperWords } from "@core/helper/words";
 import type { HostKeychain } from "@core/host";
+import { fseventsdHelperPath } from "@core/placed/fseventsdAutoRestart";
 import { dataFolderRefusal } from "@core/storage/dataFolderRefusal";
 import { keepDataFolderPrivate } from "@core/storage/ownerOnly";
 import { configureWindowsGit, findWindowsGit } from "@core/windowsGit";
@@ -256,6 +257,15 @@ export function runWorkMode(args: readonly string[], mainDir: string): void {
     gitAskpass: app.isPackaged
       ? join(process.resourcesPath, "git-askpass")
       : join(app.getAppPath(), "resources", "git-askpass"),
+    ...(hostPlatform() === "darwin"
+      ? {
+          fseventsdHelper: fseventsdHelperPath({
+            packaged: app.isPackaged,
+            resourcesDir: process.resourcesPath,
+            appDir: app.getAppPath(),
+          }),
+        }
+      : {}),
     // The app's own git: beside the archive in an installed app, in the
     // checkout's vendor/ otherwise.
     appGit: {
