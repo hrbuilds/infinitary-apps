@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { writeFileSync } from "node:fs";
 import type { Socket } from "node:net";
 import { join } from "node:path";
-import { CONNECTION_CLOSE } from "@shared/connection";
+import { CONNECTION_CLOSE, CONNECTION_MAX_FRAME_BYTES } from "@shared/connection";
 import { PLACED_WORK_SINCE } from "@shared/contractFeatures";
 import { HOME } from "@shared/deviceNames";
 import type { DeviceGrant } from "@shared/devices";
@@ -160,6 +160,38 @@ describe("the home's connection", () => {
       { text: "Noted." },
       { personal: { version: order.version, since: 1, files: 1 } },
     ]);
+    await mini.close();
+  });
+
+  // A frame longer than the computer takes cuts its link, and every order on it with it: the home
+  // refuses that one order before it goes, and the link keeps answering the rest.
+  it("refuses an order longer than one frame without sending it, and the computer keeps answering", async () => {
+    const at = await home();
+    const grant = await at.join("work", "Mini");
+    const heard: string[] = [];
+    const mini = await connectClient(grant, {
+      answer: (channel, args) => {
+        heard.push(channel);
+        const [{ version, since, files }] = args as [
+          { version: string; since: number; files: unknown[] },
+        ];
+        return { personal: { version, since, files: files.length } };
+      },
+    });
+    const order = (bytes: number) => ({
+      version: "b".repeat(64),
+      since: 1,
+      files: [{ path: ".agents/skills/big/assets/a.bin", data: "A".repeat(bytes) }],
+    });
+    await expect(
+      at.connection.ask(grant.deviceId, "inf:session:personal", [
+        order(CONNECTION_MAX_FRAME_BYTES),
+      ]),
+    ).rejects.toThrow(/longer than any frame the connection takes/);
+    await expect(
+      at.connection.ask(grant.deviceId, "inf:session:personal", [order(1024)]),
+    ).resolves.toEqual({ personal: { version: "b".repeat(64), since: 1, files: 1 } });
+    expect(heard).toEqual(["inf:session:personal"]);
     await mini.close();
   });
 

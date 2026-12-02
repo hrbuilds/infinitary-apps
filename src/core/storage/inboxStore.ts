@@ -944,14 +944,6 @@ export class InboxStore {
     return rows.map(fromRow);
   }
 
-  /** The newest row id on any lane, 0 for none: every row recorded later has a higher one. */
-  newestId(): number {
-    const row = this.db.prepare("SELECT coalesce(max(id), 0) AS id FROM inbox").get() as {
-      id: number;
-    };
-    return row.id;
-  }
-
   /** One row by its id, in flight or not; undefined once it was acknowledged or removed. */
   get(id: number): InboxRow | undefined {
     const row = this.db.prepare("SELECT * FROM inbox WHERE id = ?").get(id) as Row | undefined;

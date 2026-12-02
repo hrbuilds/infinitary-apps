@@ -152,11 +152,11 @@ type CarrierFacts =
       /** The approval scope the mark was numbered under (`MergeAuthorization.guidance.scope`). */
       scope?: string;
       /**
-       * Set when the first mate's message put this row back on the lane (`KeptApproval.resendStranded`):
-       * the newest lane row recorded before that message. Rows recorded after it - that message
-       * first - wait until the crewmate reads this one.
+       * The lane rows of the first mate's messages that put this row back on the lane
+       * (`KeptApproval.resendStranded`), one per time it went back: each waits until the
+       * crewmate reads this row, even while the lane sets it aside again.
        */
-      leads?: number;
+      leads?: number[];
     };
 
 /**
@@ -526,7 +526,7 @@ export function guidanceMarkOf(facts: WakeFacts | undefined): number | undefined
 /** The guidance mark a lane row's message carries, with the approval scope it was numbered under. */
 export function guidanceOf(
   facts: WakeFacts | undefined,
-): { mark: number; scope?: string; leads?: number } | undefined {
+): { mark: number; scope?: string; leads?: number[] } | undefined {
   if (facts?.kind === "kept-merge-guidance")
     return {
       mark: facts.mark,
@@ -546,13 +546,13 @@ export function guidanceOf(
 
 /**
  * A lane row's message with its guidance mark, beneath the same wrappers, numbered anew, and the
- * row it now leads (`leads`).
+ * message rows it leads (`leads`).
  */
 export function remarkGuidance(
   facts: WakeFacts,
   mark: number,
   scope?: string,
-  leads?: number,
+  leads?: number[],
 ): WakeFacts {
   if (facts.kind === "kept-merge-guidance")
     return {

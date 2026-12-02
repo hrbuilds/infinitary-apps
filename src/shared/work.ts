@@ -171,11 +171,12 @@ const modelRefSchema = z.object({ provider: z.string().min(1), id: z.string().mi
 export const SESSION_IMAGES_MAX = 16;
 
 /**
- * The most picture data, base64, one prompt or steer carries to a computer that runs work: the
- * connection's 64 MiB frame (`CONNECTION_MAX_FRAME_BYTES`) less room for its words. One message's
- * own four 5 MiB pictures fit; a batch of messages stops short of it.
+ * Room one prompt or steer's frame on the work link keeps beside the lane rows chosen for it: the
+ * invoke envelope, the order's own fields, and the context a turn's prompt adds after its rows are
+ * chosen. The rows' words and base64 pictures go up to the connection's frame
+ * (`CONNECTION_MAX_FRAME_BYTES`) less this; the rest go in the next prompt or steer.
  */
-export const SESSION_IMAGES_ENCODED_MAX = 40 * 1024 * 1024;
+export const SESSION_ORDER_ROOM = 2 * 1024 * 1024;
 
 const sessionImageSchema = z.object({
   mimeType: z.string().min(1).max(64),

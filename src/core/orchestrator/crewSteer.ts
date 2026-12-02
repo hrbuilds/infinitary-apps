@@ -40,6 +40,7 @@ import { describeStatus } from "./settleService";
 import { toldInCrewmateTabLine } from "./threadWords";
 import {
   CAPTAIN_FILES_MISSING,
+  guidanceOf,
   mapGuidance,
   remarkGuidance,
   renderWake,
@@ -692,69 +693,87 @@ export class CrewSteer {
       const id = this.core.options.inbox.transaction(() => {
         // The first mate's message to a task whose lane set aside the captain's marked guidance
         // puts those rows back ahead of it (`KeptApproval.resendStranded`). Each row put back
-        // leads the rows recorded after it, this message first (`CrewFacts.deliverableRows`).
+        // then names this message's row among those it leads, which wait until the crewmate
+        // reads it (`CrewFacts.deliverableRows`).
+        const putBack: number[] = [];
         if (given.actor === "firstmate") {
-          const leads = this.core.options.inbox.newestId();
           this.core.settling.approvals.resendStranded(taskId, (row, mark, scope) => {
             const kept = this.core.options.inbox.get(row);
             if (!kept?.facts) return false;
             const back = this.core.options.inbox.putBack(row, {
-              facts: remarkGuidance(kept.facts, mark, scope, leads),
+              facts: remarkGuidance(kept.facts, mark, scope),
               ...(kept.ways ? { ways: kept.ways } : {}),
             });
-            if (back) this.captainRows.add(row);
+            if (back) {
+              this.captainRows.add(row);
+              putBack.push(row);
+            }
             recovered ||= back;
             return back;
           });
         }
-        const mark = guidance ? this.core.settling.approvals.holdForGuidance(taskId) : undefined;
-        if (mark !== undefined) {
-          const scope =
-            this.core.options.tasks.get(taskId)?.delivery?.mergeAuthorization?.guidance?.scope;
-          const marked = withGuidanceMark(body, mark, scope);
-          message = renderWake(marked);
-          durable = withPictures(marked);
+        const recorded = recordMessage();
+        for (const row of putBack) {
+          const kept = this.core.options.inbox.get(row);
+          const marked = guidanceOf(kept?.facts);
+          if (!kept?.facts || !marked) continue;
+          this.core.options.inbox.revise(row, {
+            facts: remarkGuidance(kept.facts, marked.mark, marked.scope, [
+              ...(marked.leads ?? []),
+              recorded,
+            ]),
+            ...(kept.ways ? { ways: kept.ways } : {}),
+          });
         }
-        for (const id of response?.cancel ?? []) this.core.options.inbox.cancelResponse(id);
-        if (response?.cancel?.length) {
-          durable = {
-            facts: {
-              kind: "responses-cancelled",
-              requests: response.cancel,
-              guidance: typeof durable === "string" ? durable : durable.facts,
-            },
-            ...(typeof durable !== "string" && durable.ways ? { ways: durable.ways } : {}),
-          };
-          message = renderWake(durable);
-          notice = "";
-        }
-        if (response?.mode !== "expected") return this.enqueueSteer(taskId, durable);
-        const requested = this.core.options.inbox.requestResponse(
-          taskId,
-          renderWake(body),
-          {
-            session: response.sourceSession,
-            message: given.decision,
-            card: response.card,
-            targetSession:
-              this.core.tasks.get(taskId)?.session?.recordPath() ??
-              this.core.options.tasks.get(taskId)?.sessionFile,
-          },
-          durable,
-        );
-        // A request asked for a captain's message ties that message to it.
-        for (const ask of response.ask ? [response.ask, ...(response.alsoAsks ?? [])] : [])
-          this.core.options.tasks.capture.tieRequest(ask, taskId, requested.request.id);
-        durable = requested.body;
-        message = renderWake(durable);
-        notice = "";
-        return requested.inboxId;
+        return recorded;
       });
       if (guidance) this.captainRows.add(id);
       // A host steer to a task in the backlog waits there; any other send takes its turn.
       if (!(sentByHost && this.core.facts.inBacklog(taskId))) this.core.facts.admit(taskId, id);
       onRecorded?.(id, durable);
       return id;
+    };
+    const recordMessage = (): number => {
+      const mark = guidance ? this.core.settling.approvals.holdForGuidance(taskId) : undefined;
+      if (mark !== undefined) {
+        const scope =
+          this.core.options.tasks.get(taskId)?.delivery?.mergeAuthorization?.guidance?.scope;
+        const marked = withGuidanceMark(body, mark, scope);
+        message = renderWake(marked);
+        durable = withPictures(marked);
+      }
+      for (const id of response?.cancel ?? []) this.core.options.inbox.cancelResponse(id);
+      if (response?.cancel?.length) {
+        durable = {
+          facts: {
+            kind: "responses-cancelled",
+            requests: response.cancel,
+            guidance: typeof durable === "string" ? durable : durable.facts,
+          },
+          ...(typeof durable !== "string" && durable.ways ? { ways: durable.ways } : {}),
+        };
+        message = renderWake(durable);
+      }
+      if (response?.mode !== "expected") return this.enqueueSteer(taskId, durable);
+      const requested = this.core.options.inbox.requestResponse(
+        taskId,
+        renderWake(body),
+        {
+          session: response.sourceSession,
+          message: given.decision,
+          card: response.card,
+          targetSession:
+            this.core.tasks.get(taskId)?.session?.recordPath() ??
+            this.core.options.tasks.get(taskId)?.sessionFile,
+        },
+        durable,
+      );
+      // A request asked for a captain's message ties that message to it.
+      if (response.ask)
+        this.core.options.tasks.capture.tieRequest(response.ask, taskId, requested.request.id);
+      durable = requested.body;
+      message = renderWake(durable);
+      return requested.inboxId;
     };
     const task = this.core.tasks.get(taskId);
     if (held) {
