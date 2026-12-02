@@ -90,8 +90,6 @@ export type SteerSource = {
   filesBlock?: string;
   /** The text files the captain sent with it, by name and size, which its timeline event names. */
   files?: readonly SentFile[];
-  /** How long the captain's own words are before their files' previews (`steerCrewmate`). */
-  typedLength?: number;
   /** The captain's messages a first mate steer names, accepted on the task as its row is recorded (`TaskCapture.acceptAsks`). */
   named?: {
     asks: readonly string[];

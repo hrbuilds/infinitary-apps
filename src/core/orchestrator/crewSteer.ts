@@ -206,11 +206,6 @@ export class CrewSteer {
       attachments?: AttachmentRef[];
       /** The text files the captain sent with it, pasted or dropped. */
       files?: readonly MessageFile[];
-      /**
-       * How long the captain's own words are at the start of a reply's words,
-       * which go on into their files' previews; the record's span ends there.
-       */
-      typedLength?: number;
       /** The captain's messages a first mate steer names, which its record accepts on the task. */
       asks?: readonly string[];
       /** How many of those messages' pictures were left out because their saved copy could not be read. */
@@ -265,7 +260,6 @@ export class CrewSteer {
       ...(source.panel ? { panel: source.panel } : {}),
       ...(source.captainWords ? { captainWords: true } : {}),
       ...(source.files?.length ? { files: sentFilesOf(source.files) } : {}),
-      ...(source.typedLength !== undefined ? { typedLength: source.typedLength } : {}),
       ...(source.asks?.length
         ? { named: { asks: source.asks, ...(source.gone ? { gone: source.gone } : {}) } }
         : {}),
@@ -637,12 +631,7 @@ export class CrewSteer {
   ): Promise<SteerDelivery> {
     let message = renderWake(body);
     // A reply the captain typed under a card: the record reads the captain's words in the message.
-    const span = replyWordsSpan(body);
-    // Past the captain's own words come their files' previews, which are the app's words.
-    const words =
-      span && given.typedLength !== undefined
-        ? { from: span.from, to: Math.min(span.to, span.from + given.typedLength) }
-        : span;
+    const words = replyWordsSpan(body);
     const captainText =
       given.actor === "captain" &&
       typeof body !== "string" &&
