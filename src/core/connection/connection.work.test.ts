@@ -2,6 +2,7 @@ import { once } from "node:events";
 import { writeFileSync } from "node:fs";
 import type { Socket } from "node:net";
 import { join } from "node:path";
+import { channelIn, FIRST_SPELLING, OWN_SPELLING } from "@shared/codeNames";
 import { CONNECTION_CLOSE, CONNECTION_MAX_FRAME_BYTES } from "@shared/connection";
 import { PLACED_WORK_SINCE } from "@shared/contractFeatures";
 import { HOME } from "@shared/deviceNames";
@@ -16,6 +17,7 @@ import {
   type ViewDeviceContact,
   type WorkDeviceContact,
 } from "./connection";
+import { FIRST_REQUEST_ID, frameRoom, orderFrameBytes, shortestChannel } from "./orderFrame";
 
 /**
  * A version too old to hold a conversation: one minor before `PLACED_WORK_SINCE` while
@@ -228,6 +230,40 @@ describe("the home's connection", () => {
     );
     expect(mini.orders).toHaveLength(11);
     await mini.close();
+  });
+
+  // How the connection would frame the next order (`HomeConnection.framing`) is what the lane
+  // weighs a refused row by before any conversation opens (`CrewMachines.frameRoom`): its next
+  // request id and that computer's spelling of the channel. Weighed in the shortest spelling at the
+  // first id with that room added, an order comes to exactly the frame the computer receives, on a
+  // link in either spelling and two digits into its count.
+  it("answers how it would frame the next order, its id and the computer's spelling, to the byte", async () => {
+    for (const spellings of [undefined, null] as const) {
+      const at = await home();
+      const grant = await at.join("work", "Mini");
+      const mini = await connectClient(grant, {
+        ...(spellings === null ? { spellings } : {}),
+        answer: () => ({ personal: { files: 1 } }),
+      });
+      const args = [{ version: "b".repeat(64), since: 1, files: [] }];
+      const ask = () => at.connection.ask(grant.deviceId, "inf:session:personal", args);
+      while (mini.orders.length < 10) await ask();
+      const framing = at.connection.framing?.(grant.deviceId, "inf:session:personal");
+      expect(framing).toEqual({
+        id: 11,
+        spelled: channelIn(
+          "inf:session:personal",
+          spellings === null ? FIRST_SPELLING : OWN_SPELLING,
+        ),
+      });
+      await ask();
+      expect(
+        orderFrameBytes(shortestChannel("inf:session:personal"), args, FIRST_REQUEST_ID) +
+          frameRoom("inf:session:personal", framing!),
+      ).toBe(mini.orders.at(-1)?.bytes);
+      expect(at.connection.framing?.("no-such-device", "inf:session:personal")).toBeUndefined();
+      await mini.close();
+    }
   });
 
   it("gives work only to a computer whose version can hold a conversation", async () => {

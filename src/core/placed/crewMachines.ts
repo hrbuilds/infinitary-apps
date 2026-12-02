@@ -180,6 +180,13 @@ export type CrewMachines = {
   /** The task's computer is in reach and caught up, so its lane may go on. */
   ready(machine: string, taskId: string): boolean;
   /**
+   * The bytes that computer's link would add now to an order on `channel` past the frame
+   * `orderFrameBytes` gives it under the shortest request id in its shortest spelling (`frameRoom`),
+   * read from the connection that owns the count whether or not a conversation is open there;
+   * undefined while no link reaches it.
+   */
+  frameRoom?(machine: string, channel: string): number | undefined;
+  /**
    * Whether the task's conversation is open there, as that computer's
    * roster says: an open reattaches to it rather than starting a new one.
    * True while the roster is unread, since nothing new can open then.

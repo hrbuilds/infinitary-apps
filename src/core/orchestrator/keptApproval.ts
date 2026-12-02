@@ -862,7 +862,7 @@ export class KeptApproval {
           ? `the captain's guidance (mark ${hold.pending}) waits for its crewmate to declare its impact`
           : hold.setAside !== undefined
             ? // i18n-exempt: served in the merge answer, stays English
-              `the captain's guidance (mark ${hold.setAside}) was set aside before its crewmate read it, and waits for the first mate's next message to put it back on its lane${hold.unfit === "bare" ? "; words of it longer than one order to a computer that runs work can carry stay set aside until the task runs on this computer" : hold.unfit === "context" ? "; words of it too long for the order that would carry them now stay set aside until that order fits, as a steer into a turn running there or a prompt with less beside them can, or until the task runs on this computer" : ""}`
+              `the captain's guidance (mark ${hold.setAside}) was set aside before its crewmate read it, and waits for the first mate's next message to put it back on its lane${hold.unfit === "bare" ? "; words of it longer than one order to a computer that runs work can carry stay set aside until the task runs on this computer" : hold.unfit === "context" ? "; words of it too long for the order that would carry them now stay set aside until that order fits, as a steer into a turn running there, a prompt with less beside them or a new link that frames it shorter can, or until the task runs on this computer" : ""}`
             : undefined;
       },
       // The host's own merge queue took this version under this approval:

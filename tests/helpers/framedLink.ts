@@ -5,10 +5,11 @@
  */
 
 import { createHash } from "node:crypto";
+import { channelIn, OWN_SPELLING, type Spelling } from "@shared/codeNames";
 import { CONNECTION_MAX_FRAME_BYTES, invokeArgs } from "@shared/connection";
 import { expect } from "vitest";
 import { CLAUDE_CONTROL_PROFILE } from "../../src/core/claude/claudeQueryCore";
-import { OrderTooLongError } from "../../src/core/connection/orderFrame";
+import { frameRoom, OrderTooLongError } from "../../src/core/connection/orderFrame";
 import { PlacedSession, type PlacedSessionLink } from "../../src/core/placed/placedSession";
 import { SESSION_COMPACTION } from "../../src/core/session/compaction";
 import type { SessionCompaction } from "../../src/core/session/session";
@@ -40,7 +41,9 @@ export type Frame = {
  * delivered, and each prompt starts a turn there, answered once `answer` resolves. Each prompt
  * carries the summary rule `compaction` answers, the crew's own unless a test changes it, as the
  * placed sessions' link does (`PlacedSessions`). It numbers its orders from `firstId`, as a
- * connection that has already asked that many orders less one does.
+ * connection that has already asked that many orders less one does, and spells their channels in
+ * `spelling`, as a link that negotiated it does; it answers how it would frame the next order as
+ * the connection does (`HomeConnection.framing`, read through `linkRoom`).
  */
 export function framedPlaced(
   taskId: string,
@@ -51,12 +54,14 @@ export function framedPlaced(
     answer = async () => {},
     compaction = () => SESSION_COMPACTION,
     firstId = 1,
+    spelling = OWN_SPELLING,
   }: {
     refuseSteers?: number;
     refusePrompts?: number;
     answer?: () => Promise<void>;
     compaction?: () => SessionCompaction;
     firstId?: number;
+    spelling?: Spelling;
   } = {},
 ) {
   let refusing = refuseSteers;
@@ -75,7 +80,7 @@ export function framedPlaced(
       const text = JSON.stringify({
         t: "invoke",
         id,
-        channel,
+        channel: channelIn(channel, spelling),
         args: invokeArgs(args),
       });
       const [order] = args as [{ text: string; images?: unknown[]; orderId: string }];
@@ -103,7 +108,6 @@ export function framedPlaced(
       }
       return { delivered: true } as never;
     },
-    framing: (channel) => ({ id: firstId + asked, spelled: channel }),
     inReach: () => true,
     takesIdleLetGo: () => false,
     copy: async () => {},
@@ -111,19 +115,38 @@ export function framedPlaced(
     unheard: () => "",
     released: () => {},
   };
-  return new PlacedSession(link, CLAUDE_CONTROL_PROFILE, {
+  const placed = new PlacedSession(link, CLAUDE_CONTROL_PROFILE, {
     sessionId: "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
     backend: "claude",
     controlProfile: CLAUDE_CONTROL_PROFILE,
     streaming: false,
   });
+  framings.set(placed, (channel) => ({
+    id: firstId + asked,
+    spelled: channelIn(channel, spelling),
+  }));
+  return placed;
 }
 
+const framings = new WeakMap<PlacedSession, (channel: string) => { id: number; spelled: string }>();
+const links = new WeakMap<FakeCrewmate, PlacedSession>();
 const ownPrompts = new WeakMap<FakeCrewmate, FakeCrewmate["prompt"]>();
 
 /**
+ * The computer's answer to how its link would frame an order now (`CrewMachines.frameRoom`), read
+ * from the link `through` last gave `crewmate`, whether or not a conversation is open on it.
+ */
+export function linkRoom(crewmate: FakeCrewmate) {
+  return (_machine: string, channel: string) => {
+    const placed = links.get(crewmate);
+    const framing = placed && framings.get(placed)?.(channel);
+    return framing ? frameRoom(channel, framing) : undefined;
+  };
+}
+
+/**
  * Sends the fake crewmate's steers and prompts through `placed`, which also sizes each prompt,
- * says how its link frames an order now and passes on what its computer says: a prompt the link
+ * and makes its link the one `linkRoom(crewmate)` reads, and passes on what its computer says: a prompt the link
  * refuses, or one stopped there before its model, fails the turn as the placed session's would.
  * Called again, it replaces the earlier link, as a new connection to the same computer does.
  */
@@ -132,10 +155,8 @@ export function through(crewmate: FakeCrewmate, placed: PlacedSession) {
   crewmate.steer.mockImplementation((text, images, order) => placed.steer(text, images, order));
   const prompt = ownPrompts.get(crewmate) ?? crewmate.prompt;
   ownPrompts.set(crewmate, prompt);
-  Object.assign(crewmate, {
-    answersPrompts: true,
-    frameRoom: (channel: string) => placed.frameRoom(channel),
-  });
+  links.set(crewmate, placed);
+  Object.assign(crewmate, { answersPrompts: true });
   crewmate.prompt = (text, images, order) =>
     Promise.race([placed.prompt(text, images, order), prompt(text, images, order)]);
   crewmate.promptOverflow = (text, images, order) => placed.promptOverflow(text, images, order);
@@ -180,7 +201,10 @@ export async function running(
   crewmate = fakeCrewmate(),
   extras: SetupExtras = {},
 ) {
-  const h = setup(crewmate, { ...extras, machines: workComputer(MINI, "Studio Mac mini", fields) });
+  const h = setup(crewmate, {
+    ...extras,
+    machines: workComputer(MINI, "Studio Mac mini", { frameRoom: linkRoom(crewmate), ...fields }),
+  });
   const { taskId } = await h.supervisor.intake.commission({
     title: "Count presses",
     intent: intentOf("make the meter count every press"),

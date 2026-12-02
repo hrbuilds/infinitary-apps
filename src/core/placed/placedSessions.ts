@@ -24,6 +24,7 @@ import {
   contractChange,
   listsChange,
 } from "../connection/contractChanges";
+import { frameRoom } from "../connection/orderFrame";
 import type { OutsideDue, PlacedOutsideVisit } from "../integrations";
 import { crewmateResumeToken } from "../orchestrator/crewSession";
 import { type AppPaths, crewmatePlacedDir, crewmateSessionsDir } from "../paths";
@@ -560,6 +561,11 @@ export class PlacedSessions implements PlacedWork, CrewMachines {
     );
   }
 
+  frameRoom(machine: string, channel: string): number | undefined {
+    const framing = this.options.devices.framing(machine, channel);
+    return framing ? frameRoom(channel, framing) : undefined;
+  }
+
   takesHandover(machine: string): boolean {
     return this.options.devices.takesCurrentWork(machine);
   }
@@ -1027,7 +1033,6 @@ export class PlacedSessions implements PlacedWork, CrewMachines {
           }
           return this.options.devices.ask(deviceId, channel, args) as Promise<WorkOrderResponse<C>>;
         },
-        framing: (channel) => this.options.devices.framing(deviceId, channel),
         // The home's summary rule as it is now, so a changed Settings
         // choice reaches the conversation at its next message (`summary-point.md`).
         compaction: () => compactionNow(spec.compaction),

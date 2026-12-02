@@ -1,5 +1,5 @@
 import { CONNECTION_MAX_FRAME_BYTES } from "@shared/connection";
-import { FIRST_REQUEST_ID, orderFrameBytes } from "../connection/orderFrame";
+import { FIRST_REQUEST_ID, orderFrameBytes, shortestChannel } from "../connection/orderFrame";
 import { renderDirections } from "../knowledge/directions";
 import { capWithOverflow } from "../overflow";
 import { promptOrderArgs } from "../placed/placedSession";
@@ -79,17 +79,18 @@ export type Remark = { mark: number; scope?: string };
 /**
  * The frame bytes on its computer's link of the order that would carry lane row `id` alone now, as
  * it goes back on the lane (`InboxStore.putBack`): its line under `remark` when given, with no
- * replay note for a cut turn, framed as its session's link would frame it now, its next request id
- * and spelling of the channel included (`ModelSession.frameRoom`), or under the shortest id in the
- * app's own spelling while that link is out of reach. Other orders can grow the id before this one
- * goes, so one it lets through can still be refused there unsent. A running turn that takes steers
+ * replay note for a cut turn, framed as its computer's link would frame it now, its next request id
+ * and spelling of the channel included, whether or not a conversation is open there
+ * (`CrewMachines.frameRoom`), or in the shortest envelope any link gives while none reaches it.
+ * Other orders can grow the id before this one goes, so one it lets through can still be refused
+ * there unsent. A running turn that takes steers
  * takes the row as a native steer, its line alone (`CrewWatch.sweepTaskLane`); otherwise the next
  * prompt carries it, with a started task in the backlog's lead, a renewed conversation's reason, a
  * report the last turn kept, the directions, the other pending requests, the review assignment and
  * the home's summary rule. Read without claiming, telling or writing anything. A task with no
  * runtime opens a new conversation, which hears the directions; a review assignment counts as
  * last served. `bare` weighs the shortest order any route makes of the line on any link: a steer
- * under the shortest id in the app's own spelling.
+ * under the shortest id in the shortest spelling (`shortestChannel`).
  */
 export function candidateFrameBytes(
   core: CrewCore,
@@ -114,7 +115,7 @@ export function candidateFrameBytes(
     rule: SessionCompaction | undefined,
   ) =>
     orderFrameBytes(
-      channel,
+      shortestChannel(channel),
       promptOrderArgs(
         // The order's name as `laneOrder` writes it, its random part as long.
         `rows:${order.join(",")}:00000000`,
@@ -126,7 +127,7 @@ export function candidateFrameBytes(
       FIRST_REQUEST_ID,
     ) +
     pictures +
-    (bare ? 0 : (core.tasks.get(taskId)?.session?.frameRoom?.(channel) ?? 0));
+    (bare ? 0 : (core.options.machines?.frameRoom?.(core.facts.machineOf(taskId), channel) ?? 0));
   if (bare || steersNow(core, taskId)) return frame("inf:session:steer", lines, [id], undefined);
   const task = core.tasks.get(taskId);
   const leading = core.options.inbox

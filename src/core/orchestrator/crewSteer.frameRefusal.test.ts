@@ -20,6 +20,7 @@ import {
 import {
   type Frame,
   framedPlaced,
+  linkRoom,
   MINI,
   readFrame,
   running,
@@ -294,6 +295,7 @@ describe("a line its computer's link refused as longer than one frame", () => {
       vi.fn(async () => boot),
       {
         machines: workComputer(MINI, "Studio Mac mini", {
+          frameRoom: linkRoom(boot),
           folders: () => ({ work: "/tmp/wt", sessions: "/tmp/sessions" }),
           factories: () => ({ claude: factory, pi: { ...factory, backend: "pi" as const } }),
           takesResponses: () => true,
@@ -582,7 +584,7 @@ describe("a line its computer's link refused as longer than one frame", () => {
   // A connection that has asked ten orders numbers its next with two digits, a byte longer than
   // the shortest id. A relay one byte past the frame at such an id would fit the shortest id to
   // the byte, but `candidateFrameBytes` weighs it as the link frames orders now
-  // (`PlacedSession.frameRoom`): the first mate's next message leaves it set aside without trying
+  // (`CrewMachines.frameRoom`): the first mate's next message leaves it set aside without trying
   // it again. A new connection to that computer starts its count again, so the same row, its
   // context unshortened, then goes in a frame exactly at the limit, and its read is declared.
   it("keeps a relay its link refused at a two-digit id set aside until its order fits as the link frames it now", async () => {
@@ -1242,6 +1244,7 @@ describe("a line its computer's link refused as longer than one frame", () => {
       vi.fn(async () => boot),
       {
         machines: workComputer(MINI, "Studio Mac mini", {
+          frameRoom: linkRoom(boot),
           folders: () => ({ work: "/tmp/wt", sessions: "/tmp/sessions" }),
           factories: () => ({ claude: factory, pi: { ...factory, backend: "pi" as const } }),
         }),

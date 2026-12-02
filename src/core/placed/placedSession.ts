@@ -13,7 +13,7 @@ import type {
 } from "@shared/work";
 import { claudeModelName } from "../claude/claudeModels";
 import { DeviceOutOfReachError } from "../connection/connection";
-import { frameRoom, orderFrameBytes } from "../connection/orderFrame";
+import { orderFrameBytes } from "../connection/orderFrame";
 import { crewmateResume } from "../orchestrator/crewSession";
 import type { ServedInstructions, ServedState } from "../orchestrator/seat";
 import {
@@ -56,8 +56,6 @@ export type PlacedSessionLink = {
   readonly callbacks: CrewmateToolDelegate | undefined;
   /** Asks the computer one order; refused with `DeviceOutOfReachError` while it is out of reach. */
   order<C extends WorkOrderChannel>(channel: C, args: unknown): Promise<WorkOrderResponse<C>>;
-  /** How the link would frame an order on `channel` now (`HomeConnection.framing`). */
-  framing?(channel: string): { id: number; spelled: string } | undefined;
   /** The home's summary rule as it is now, which each prompt carries (`summary-point.md`). */
   compaction?(): SessionCompaction | undefined;
   inReach(): boolean;
@@ -270,11 +268,6 @@ export class PlacedSession implements ModelSession {
     return (
       orderFrameBytes("inf:session:prompt", args) + ORDER_ADDED_BYTES - CONNECTION_MAX_FRAME_BYTES
     );
-  }
-
-  frameRoom(channel: string): number | undefined {
-    const framing = this.link.framing?.(channel);
-    return framing ? frameRoom(channel, framing) : undefined;
   }
 
   private promptArgs(orderId: string, text: string, images?: SessionImage[]) {

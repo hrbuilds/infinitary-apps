@@ -398,12 +398,6 @@ export type ModelSession = {
    * less when it fits; absent on a session here, where nothing bounds a prompt's size.
    */
   promptOverflow?(text: string, images?: SessionImage[], order?: string): number;
-  /**
-   * The bytes its link's framing would add now to an order on `channel` past the frame
-   * `orderFrameBytes` gives it under the shortest request id in the app's own spelling; undefined
-   * on a session here, or while its computer is out of reach.
-   */
-  frameRoom?(channel: string): number | undefined;
   /** Into the running turn at its next step; a one-shot rejects. `order` as for `prompt`. */
   steer(text: string, images?: SessionImage[], order?: string): Promise<void>;
   /**

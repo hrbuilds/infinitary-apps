@@ -1,3 +1,4 @@
+import { channelIn, SPELLINGS } from "@shared/codeNames";
 import { invokeArgs } from "@shared/connection";
 
 /**
@@ -32,16 +33,26 @@ export function orderFrameBytes(
 }
 
 /**
+ * `channel` in the shortest spelling a link may negotiate for it (`SPELLINGS`), so an order framed
+ * in it under `FIRST_REQUEST_ID` is no longer on any link.
+ */
+export function shortestChannel(channel: string): string {
+  return SPELLINGS.map((spelling) => channelIn(channel, spelling)).reduce((shortest, each) =>
+    Buffer.byteLength(each) < Buffer.byteLength(shortest) ? each : shortest,
+  );
+}
+
+/**
  * The bytes a link's framing adds to an order on `channel` past the frame `orderFrameBytes` gives
- * it under `FIRST_REQUEST_ID` in the app's own spelling: its next request id `id` and its spelling
- * of the channel, `spelled` (`HomeConnection.framing`).
+ * it under `FIRST_REQUEST_ID` in its shortest spelling (`shortestChannel`): its next request id `id`
+ * and its spelling of the channel, `spelled` (`HomeConnection.framing`).
  */
 export function frameRoom(channel: string, framing: { id: number; spelled: string }): number {
   return (
     Buffer.byteLength(JSON.stringify(framing.id)) -
     Buffer.byteLength(JSON.stringify(FIRST_REQUEST_ID)) +
     Buffer.byteLength(JSON.stringify(framing.spelled)) -
-    Buffer.byteLength(JSON.stringify(channel))
+    Buffer.byteLength(JSON.stringify(shortestChannel(channel)))
   );
 }
 
