@@ -2,29 +2,17 @@ import { invokeArgs } from "@shared/connection";
 
 /**
  * An order longer than one frame of the link (`CONNECTION_MAX_FRAME_BYTES`) was refused before it
- * was sent: the computer would cut the link on it, losing every order on it. `channel` is the
- * order's channel in the app's own spelling, and `room` the bytes its frame's request id and the
- * link's spelling of that channel added past the frame `orderFrameBytes` gives it under
- * `FIRST_REQUEST_ID` in the own spelling, so a sender can weigh the same order on that link again.
+ * was sent: the computer would cut the link on it, losing every order on it.
  */
 export class OrderTooLongError extends Error {
   readonly bytes: number;
-  readonly channel?: string;
-  readonly room: number;
-  constructor(bytes: number, frame?: { channel: string; id: number; spelled: string }) {
+  constructor(bytes: number) {
     // i18n-exempt: an internal refusal its sender catches; no person reads it.
     super(
       `An order of ${bytes} bytes is longer than any frame the connection takes; it was not sent.`,
     );
     this.name = "OrderTooLongError";
     this.bytes = bytes;
-    this.channel = frame?.channel;
-    this.room = frame
-      ? Buffer.byteLength(JSON.stringify(frame.id)) -
-        Buffer.byteLength(JSON.stringify(FIRST_REQUEST_ID)) +
-        Buffer.byteLength(JSON.stringify(frame.spelled)) -
-        Buffer.byteLength(JSON.stringify(frame.channel))
-      : 0;
   }
 }
 
@@ -40,6 +28,20 @@ export function orderFrameBytes(
   return Buffer.byteLength(
     JSON.stringify({ t: "invoke", id, channel, args: invokeArgs(args) }),
     "utf8",
+  );
+}
+
+/**
+ * The bytes a link's framing adds to an order on `channel` past the frame `orderFrameBytes` gives
+ * it under `FIRST_REQUEST_ID` in the app's own spelling: its next request id `id` and its spelling
+ * of the channel, `spelled` (`HomeConnection.framing`).
+ */
+export function frameRoom(channel: string, framing: { id: number; spelled: string }): number {
+  return (
+    Buffer.byteLength(JSON.stringify(framing.id)) -
+    Buffer.byteLength(JSON.stringify(FIRST_REQUEST_ID)) +
+    Buffer.byteLength(JSON.stringify(framing.spelled)) -
+    Buffer.byteLength(JSON.stringify(channel))
   );
 }
 

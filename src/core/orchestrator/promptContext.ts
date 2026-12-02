@@ -11,8 +11,6 @@ import { servesDirections } from "./crewDirections";
 import type { TaskRuntime } from "./crewRuntime";
 import { PENDING_RESPONSES_END, PENDING_RESPONSES_OPENING } from "./reportWakes";
 import {
-  type FrameRoute,
-  type GuidanceRefusal,
   type GuidanceUnfit,
   guidanceOf,
   keptReportNote,
@@ -81,25 +79,26 @@ export type Remark = { mark: number; scope?: string };
 /**
  * The frame bytes on its computer's link of the order that would carry lane row `id` alone now, as
  * it goes back on the lane (`InboxStore.putBack`): its line under `remark` when given, with no
- * replay note for a cut turn, framed as `Connection.ask` frames it under the shortest request id,
- * so an order it weighs past the frame passes it under any id, and one it lets through that the
- * connection's own count makes longer is refused there unsent. A running turn that takes steers
+ * replay note for a cut turn, framed as its session's link would frame it now, its next request id
+ * and spelling of the channel included (`ModelSession.frameRoom`), or under the shortest id in the
+ * app's own spelling while that link is out of reach. Other orders can grow the id before this one
+ * goes, so one it lets through can still be refused there unsent. A running turn that takes steers
  * takes the row as a native steer, its line alone (`CrewWatch.sweepTaskLane`); otherwise the next
  * prompt carries it, with a started task in the backlog's lead, a renewed conversation's reason, a
  * report the last turn kept, the directions, the other pending requests, the review assignment and
  * the home's summary rule. Read without claiming, telling or writing anything. A task with no
  * runtime opens a new conversation, which hears the directions; a review assignment counts as
- * last served. `bare` weighs the shortest order any route makes of the line: a steer. Answers the
- * route with the bytes, since a link's refusal of one route says nothing of the other's frame.
+ * last served. `bare` weighs the shortest order any route makes of the line on any link: a steer
+ * under the shortest id in the app's own spelling.
  */
 export function candidateFrameBytes(
   core: CrewCore,
   taskId: string,
   id: number,
   { remark, bare = false }: { remark?: Remark; bare?: boolean } = {},
-): { bytes: number; route: FrameRoute } {
+): number {
   const row = core.options.inbox.get(id);
-  if (!row) return { bytes: 0, route: "steer" };
+  if (!row) return 0;
   const facts =
     remark && row.facts ? remarkGuidance(row.facts, remark.mark, remark.scope) : row.facts;
   const lines = laneTurnText([{ ...row, facts, cuts: 0 }]);
@@ -125,9 +124,10 @@ export function candidateFrameBytes(
         rule,
       ),
       FIRST_REQUEST_ID,
-    ) + pictures;
-  if (bare || steersNow(core, taskId))
-    return { bytes: frame("inf:session:steer", lines, [id], undefined), route: "steer" };
+    ) +
+    pictures +
+    (bare ? 0 : (core.tasks.get(taskId)?.session?.frameRoom?.(channel) ?? 0));
+  if (bare || steersNow(core, taskId)) return frame("inf:session:steer", lines, [id], undefined);
   const task = core.tasks.get(taskId);
   const leading = core.options.inbox
     .pending(taskId, core.now(), { maxAttempts: INBOX_ATTEMPT_MAX })
@@ -152,7 +152,7 @@ export function candidateFrameBytes(
     },
     true,
   );
-  return { bytes: frame("inf:session:prompt", served, ids, summaryRule(core)), route: "prompt" };
+  return frame("inf:session:prompt", served, ids, summaryRule(core));
 }
 
 /**
@@ -185,22 +185,12 @@ export function refusedKind(core: CrewCore, taskId: string, id: number): Guidanc
   const refused = guidanceOf(core.options.inbox.get(id)?.facts)?.refused;
   // Put back on a weight its link has not refused since, the row was not refused again.
   if (refused === undefined || refused.tried) return undefined;
-  return overFrame(candidateFrameBytes(core, taskId, id, { bare: true }), refused)
-    ? "bare"
-    : "context";
+  return overFrame(candidateFrameBytes(core, taskId, id, { bare: true })) ? "bare" : "context";
 }
 
-/**
- * Whether an order `candidateFrameBytes` weighs cannot pass its link: past one frame as the link
- * that refused the same route framed it, its request id and spelling included (`refused.rooms`).
- * A route no link refused is weighed under the shortest id, so the connection's own count can
- * still find it longer and refuse it unsent (`CrewWatch.releaseTooLong`).
- */
-export function overFrame(
-  candidate: { bytes: number; route: FrameRoute },
-  refused: GuidanceRefusal,
-): boolean {
-  return candidate.bytes + (refused.rooms?.[candidate.route] ?? 0) > CONNECTION_MAX_FRAME_BYTES;
+/** Whether an order of `bytes`, as `candidateFrameBytes` weighs it, is longer than one frame. */
+export function overFrame(bytes: number): boolean {
+  return bytes > CONNECTION_MAX_FRAME_BYTES;
 }
 
 /** What another writer already answered of the thread replies these rows carry. */

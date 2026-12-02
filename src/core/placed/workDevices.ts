@@ -46,7 +46,7 @@ export type WorkDeviceLink = Pick<HomeConnection, "ask" | "onWorkDevice" | "onVi
       | "routes"
       | "welcomedNow"
       | "liveToView"
-      | "viewSupports"
+      | "framing"
     >
   >;
 
@@ -114,6 +114,11 @@ export class WorkDevices {
     return options
       ? this.link.ask(deviceId, channel, args, options)
       : this.link.ask(deviceId, channel, args);
+  }
+
+  /** How the connection would frame an order on `channel` to `deviceId` now (`HomeConnection.framing`). */
+  framing(deviceId: string, channel: string): { id: number; spelled: string } | undefined {
+    return this.link?.framing?.(deviceId, channel);
   }
 
   /** Hears each computer come into reach and go, across attaches; answers its own unsubscribe. */

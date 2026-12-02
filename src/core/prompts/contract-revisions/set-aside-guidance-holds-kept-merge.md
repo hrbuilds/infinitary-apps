@@ -11,9 +11,9 @@ What the first mate is now told:
 
 - When they were too long only with what their order carried beside them, such as pending answers listed beside them or the summary rule, the wake instead says the first mate's message puts back only those the order that would carry them then can take, as a steer into a turn running there carries the words alone and a prompt fits once less rides beside them, and leaves the rest set aside until a later message finds an order that fits; it can `move_task` the task to this computer if they must go sooner. The wake may be read after that changed, so it names the condition rather than the fit when it was queued.
 
-- A row put back that its computer's link refuses again on that one send is set aside at once, and the wake then says the guidance could not be delivered after 1 attempt, rather than the 3 attempts an ordinary set-aside takes.
+- A row put back that its computer's link refuses again on that one send is set aside at once, and the wake then says how many attempts those words made, 1 after a put-back rather than the 3 an ordinary set-aside takes; when the rows set aside together made different numbers of attempts, the wake names no count.
 
-- The mark words carried before they went back under a new one is never named to the crewmate as one to declare, and `check_change captainGuidance` refuses it, saying those words now go under a newer mark, which the crewmate declares once it has read them.
+- The mark words carried before they went back under a new one, or before a waiting message took a new mark behind rows put back, is never named to the crewmate as one to declare, and `check_change captainGuidance` refuses it, whichever mark was declared before, saying those words now go under a newer mark, which the crewmate declares once it has read them.
 
 - The kept-merge wait line for set-aside guidance (`keptNote`) and the merge answer's hold (`KeptApproval.guardOf`) read the current fit of the order that would carry the words now and say which of the two cases holds, with the same ways on: a steer into a running turn or a prompt with less beside them, or a move.
 

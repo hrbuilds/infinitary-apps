@@ -1027,6 +1027,7 @@ export class PlacedSessions implements PlacedWork, CrewMachines {
           }
           return this.options.devices.ask(deviceId, channel, args) as Promise<WorkOrderResponse<C>>;
         },
+        framing: (channel) => this.options.devices.framing(deviceId, channel),
         // The home's summary rule as it is now, so a changed Settings
         // choice reaches the conversation at its next message (`summary-point.md`).
         compaction: () => compactionNow(spec.compaction),

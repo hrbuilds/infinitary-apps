@@ -584,7 +584,7 @@ export function declareMergeGuidance(
       text: `Guidance declaration refused: mark ${input.mark} named the captain's guidance under an earlier merge approval; this approval's marks start at ${(guidance.from ?? 0) + 1}.`,
     };
   }
-  if (guidance.vacated?.includes(input.mark) && input.mark > guidance.declared) {
+  if (guidance.vacated?.includes(input.mark)) {
     return {
       read: false,
       text: `Guidance declaration refused: the words mark ${input.mark} named now go under a newer mark, which you declare once you have read them.`,

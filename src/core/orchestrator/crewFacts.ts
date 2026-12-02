@@ -242,9 +242,8 @@ export class CrewFacts {
   guidanceUnfit(taskId: string, id: number, remark?: Remark): GuidanceUnfit | undefined {
     const refused = guidanceOf(this.core.options.inbox.get(id)?.facts)?.refused;
     if (!refused || this.machineOf(taskId) === LOCAL_MACHINE_ID) return undefined;
-    if (!overFrame(candidateFrameBytes(this.core, taskId, id, { remark }), refused))
-      return undefined;
-    return overFrame(candidateFrameBytes(this.core, taskId, id, { remark, bare: true }), refused)
+    if (!overFrame(candidateFrameBytes(this.core, taskId, id, { remark }))) return undefined;
+    return overFrame(candidateFrameBytes(this.core, taskId, id, { remark, bare: true }))
       ? "bare"
       : "context";
   }

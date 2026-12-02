@@ -62,6 +62,7 @@ export function framedPlaced(
   let refusing = refuseSteers;
   let refusingPrompts = refusePrompts;
   let turn = 0;
+  let asked = 0;
   const link: PlacedSessionLink = {
     task: taskId,
     backend: "claude",
@@ -69,7 +70,8 @@ export function framedPlaced(
     callbacks: undefined,
     compaction,
     order: async (channel, args) => {
-      const id = firstId + frames.length;
+      const id = firstId + asked;
+      asked += 1;
       const text = JSON.stringify({
         t: "invoke",
         id,
@@ -85,11 +87,10 @@ export function framedPlaced(
         images: order.images?.length ?? 0,
         orderId: order.orderId,
       });
-      if (bytes > CONNECTION_MAX_FRAME_BYTES)
-        throw new OrderTooLongError(bytes, { channel, id, spelled: channel });
+      if (bytes > CONNECTION_MAX_FRAME_BYTES) throw new OrderTooLongError(bytes);
       if (channel === "inf:session:prompt" && refusingPrompts > 0) {
         refusingPrompts -= 1;
-        throw new OrderTooLongError(bytes, { channel, id, spelled: channel });
+        throw new OrderTooLongError(bytes);
       }
       if (channel === "inf:session:prompt") {
         turn += 1;
@@ -102,6 +103,7 @@ export function framedPlaced(
       }
       return { delivered: true } as never;
     },
+    framing: (channel) => ({ id: firstId + asked, spelled: channel }),
     inReach: () => true,
     takesIdleLetGo: () => false,
     copy: async () => {},
@@ -117,16 +119,23 @@ export function framedPlaced(
   });
 }
 
+const ownPrompts = new WeakMap<FakeCrewmate, FakeCrewmate["prompt"]>();
+
 /**
- * Sends the fake crewmate's steers and prompts through `placed`, which also sizes each prompt and
- * passes on what its computer says: a prompt the link refuses, or one stopped there before its
- * model, fails the turn as the placed session's would.
+ * Sends the fake crewmate's steers and prompts through `placed`, which also sizes each prompt,
+ * says how its link frames an order now and passes on what its computer says: a prompt the link
+ * refuses, or one stopped there before its model, fails the turn as the placed session's would.
+ * Called again, it replaces the earlier link, as a new connection to the same computer does.
  */
 export function through(crewmate: FakeCrewmate, placed: PlacedSession) {
   crewmate.steer.mockReset();
   crewmate.steer.mockImplementation((text, images, order) => placed.steer(text, images, order));
-  const prompt = crewmate.prompt;
-  Object.assign(crewmate, { answersPrompts: true });
+  const prompt = ownPrompts.get(crewmate) ?? crewmate.prompt;
+  ownPrompts.set(crewmate, prompt);
+  Object.assign(crewmate, {
+    answersPrompts: true,
+    frameRoom: (channel: string) => placed.frameRoom(channel),
+  });
   crewmate.prompt = (text, images, order) =>
     Promise.race([placed.prompt(text, images, order), prompt(text, images, order)]);
   crewmate.promptOverflow = (text, images, order) => placed.promptOverflow(text, images, order);

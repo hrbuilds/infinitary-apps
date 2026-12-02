@@ -30,9 +30,8 @@ import { RunWatcher } from "./runWatch";
 import { TAG_LOOK_MS } from "./tagWaits";
 import { ModelWaitError, NotAcceptedError } from "./taskMoves";
 import type { Ticker } from "./ticker";
-import { attemptWords, type OpenCallFact } from "./turnWakes";
+import { afterAttempts, type OpenCallFact } from "./turnWakes";
 import {
-  type FrameRoute,
   guidanceOf,
   laneText,
   laneTurnText,
@@ -621,14 +620,12 @@ export class CrewWatch {
    * Its computer's link refused, as longer than one frame, an order carrying lane rows `ids`: they
    * go back on the lane with an attempt spent, and a marked row the order carried alone keeps the
    * refusal (`refused`) for its set-aside and the first mate's next message
-   * (`CrewFacts.guidanceUnfit`), with what the link's request id and spelling added to that route's
-   * frame (`rooms`), so the same route's order is weighed again as that link framed it. A renewed
-   * conversation's reason the prompt led with is its context, not a row beside it
-   * (`CrewTurns.runTurn`); an order of several other rows records nothing, since fewer can fit. A
-   * row the first mate's message put back on a weight its link had not refused (`tried`) spends
-   * its ladder at once (`again`), so the next sweep sets it aside without two more sends of an
-   * order that fits no better. Both commit together, so a stop leaves no attempt spent without its
-   * refusal.
+   * (`CrewFacts.guidanceUnfit`). A renewed conversation's reason the prompt led with is its
+   * context, not a row beside it (`CrewTurns.runTurn`); an order of several other rows records
+   * nothing, since fewer can fit. A row the first mate's message put back since (`tried`) spends
+   * the rest of its ladder at once, keeping the attempts it made (`again`), so the next sweep sets
+   * it aside without more sends of an order that fits no better. Both commit together, so a stop
+   * leaves no attempt spent without its refusal.
    */
   releaseTooLong(ids: readonly number[], refusal: OrderTooLongError): void {
     this.core.options.inbox.transaction(() => {
@@ -639,18 +636,15 @@ export class CrewWatch {
       const row = carried.length === 1 ? carried[0] : undefined;
       const marked = row?.facts && guidanceOf(row.facts);
       if (!row?.facts || !marked) return;
-      const before = marked.refused;
-      const route = routeOf(refusal.channel);
-      const rooms = route ? { ...before?.rooms, [route]: refusal.room } : before?.rooms;
+      const tried = marked.refused?.tried;
       this.core.options.inbox.revise(row.id, {
         facts: markRefused(row.facts, {
           bytes: refusal.bytes,
-          ...(rooms ? { rooms } : {}),
-          ...(before?.tried ? { again: true } : {}),
+          ...(tried ? { again: row.attempts } : {}),
         }),
         ...(row.ways ? { ways: row.ways } : {}),
       });
-      if (before?.tried) this.core.options.inbox.spend(row.id, INBOX_ATTEMPT_MAX);
+      if (tried) this.core.options.inbox.spend(row.id, INBOX_ATTEMPT_MAX);
     });
   }
 
@@ -668,10 +662,10 @@ export class CrewWatch {
     // puts it back only if it fits by then (`CrewFacts.guidanceUnfit`). The wake is read later,
     // so it tells the refusal, which stays so, never whether the row fits now.
     const unfit = unfitOf(rows.map((row) => refusedKind(this.core, taskId, row.id)));
-    // Rows their link refused again on the one send a put-back gave them spent their ladder there.
-    const attempts = rows.every((row) => guidanceOf(row.facts)?.refused?.again)
-      ? 1
-      : INBOX_ATTEMPT_MAX;
+    // A row its link refused after a put-back spent the rest of its ladder unsent, so each row tells
+    // the attempts it made; rows that made different numbers tell none.
+    const made = new Set(rows.map((row) => guidanceOf(row.facts)?.refused?.again ?? row.attempts));
+    const attempts = made.size === 1 ? [...made][0] : undefined;
     // Setting the rows aside, the hold they leave and the first mate's wake commit together, so a
     // stop between them leaves no row set aside without its hold or its wake.
     this.core.options.inbox.transaction(() => {
@@ -689,7 +683,7 @@ export class CrewWatch {
           facts: {
             kind: "guidance-set-aside",
             task: { id: taskId, title },
-            attempts,
+            ...(attempts !== undefined ? { attempts } : {}),
             excerpt,
             ...(stranded !== undefined ? { stranded } : {}),
             ...(stranded !== undefined && unfit ? { unfit } : {}),
@@ -701,7 +695,7 @@ export class CrewWatch {
     });
     this.core.options.broadcastEvent({
       type: "firstmate_note",
-      text: `Guidance for "${title}" could not be delivered after ${attemptWords(attempts)}.`,
+      text: `Guidance for "${title}" could not be delivered${afterAttempts(attempts)}.`,
       taskId,
     });
   }
@@ -1115,11 +1109,4 @@ function readsOwnBranch(record: TaskRecord, core: CrewCore): boolean {
   if (!delivery?.headSha || delivery.prNumber !== undefined || delivery.checkTarget) return false;
   const repo = record.repoId ? core.options.repos.get(record.repoId) : undefined;
   return mergesInOwnBatch(record, repo);
-}
-
-/** The route of an order on `channel`, as `candidateFrameBytes` weighs it. */
-function routeOf(channel: string | undefined): FrameRoute | undefined {
-  if (channel?.endsWith(":steer")) return "steer";
-  if (channel?.endsWith(":prompt")) return "prompt";
-  return undefined;
 }

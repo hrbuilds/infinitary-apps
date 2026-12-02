@@ -678,9 +678,11 @@ export class KeptApproval {
    * crewmate, and the merge holds until the crewmate declares that mark's
    * impact. Called in the transaction that records the steer's row, so
    * guidance nothing could deliver holds nothing. Answers the mark, numbered
-   * under `guidance.scope`; undefined when no approval stands.
+   * under `guidance.scope`; undefined when no approval stands. A waiting
+   * message re-marked behind rows put back names its earlier mark,
+   * `vacates`, which no declaration names after (`guidance.vacated`).
    */
-  holdForGuidance(taskId: string): number | undefined {
+  holdForGuidance(taskId: string, vacates?: { mark: number; scope?: string }): number | undefined {
     const record = this.host.tasks.get(taskId);
     const authorization = standingAuthorization(record?.delivery);
     if (!record || !authorization || TaskService.isClosed(record)) return undefined;
@@ -695,11 +697,17 @@ export class KeptApproval {
     const began = outstandingGuidance(authorization) === undefined;
     this.removeQueueMark(taskId, authorization);
     for (const item of authorization.queued ?? []) this.removeQueueMark(taskId, item);
+    // Words that move to the new mark leave theirs in the same write, so no declaration of the old
+    // one can stand for them.
+    const vacated =
+      vacates && vacates.scope === before.scope && vacates.mark > (before.from ?? 0)
+        ? [...(before.vacated ?? []), vacates.mark]
+        : before.vacated;
     this.host.tasks.delivery.recordPermissionRecords(taskId, {
       mergeAuthorization: {
         ...authorization,
         queueRemovals: this.pendingRemovals(taskId),
-        guidance: { ...before, latest: mark, at: now },
+        guidance: { ...before, latest: mark, at: now, ...(vacated ? { vacated } : {}) },
       },
     });
     this.host.tasks.note(

@@ -703,18 +703,14 @@ export class CrewSteer {
             // sent there unchanged it is only refused again (`CrewFacts.guidanceUnfit`).
             if (this.core.facts.guidanceUnfit(taskId, row, { mark, scope }) !== undefined)
               return kept.escalatedAt !== null ? "kept" : "gone";
-            // A route its link never refused is weighed under the shortest request id, so the
-            // row keeps its refusal, marked tried: refused again, it is set aside at once
+            // Its link's count can still grow past that weight before it goes, so the row keeps
+            // its refusal, marked tried: refused again, it is set aside at once
             // (`CrewWatch.releaseTooLong`).
             const refused = guidanceOf(kept.facts)?.refused;
             const back = this.core.options.inbox.putBack(row, {
               facts: markRefused(
                 remarkGuidance(kept.facts, mark, scope),
-                refused && {
-                  bytes: refused.bytes,
-                  ...(refused.rooms ? { rooms: refused.rooms } : {}),
-                  tried: true,
-                },
+                refused && { bytes: refused.bytes, tried: true },
               ),
               ...(kept.ways ? { ways: kept.ways } : {}),
             });
@@ -737,7 +733,7 @@ export class CrewSteer {
             const marked = guidanceOf(waiting?.facts);
             if (!waiting?.facts || !marked || waiting.deliveredAt !== null) continue;
             if (waiting.escalatedAt !== null) continue;
-            const mark = this.core.settling.approvals.holdForGuidance(taskId);
+            const mark = this.core.settling.approvals.holdForGuidance(taskId, marked);
             if (mark === undefined) continue;
             this.core.options.inbox.revise(row, {
               facts: remarkGuidance(waiting.facts, mark, marked.scope, marked.leads),

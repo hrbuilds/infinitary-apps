@@ -332,7 +332,8 @@ export type MergeAuthorization = {
    * declared, until the first mate's next message puts it back on the lane
    * under a new mark (`KeptApproval.resendStranded`), or leaves it set aside while its row would
    * still not fit its task's link (`CrewFacts.guidanceUnfit`). `vacated` lists the marks such rows
-   * carried before they went back under a new one: no words name them any more, so none is read or
+   * carried before they went back under a new one, and a waiting message's mark before it took a
+   * new one behind them: no words name them any more, so none is read or
    * declared. `from` is the last
    * mark the approvals before this one gave: a new click's marks go on past
    * it, so a mark the crewmate declares names one approval's guidance only,
