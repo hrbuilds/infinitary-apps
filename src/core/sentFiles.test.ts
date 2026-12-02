@@ -161,8 +161,10 @@ describe("a text the captain pasted shows as a file row, never its preview", () 
     await tick();
     const steer = h.tasks.timeline(h.taskId).findLast((event) => event.kind === "steered");
     if (!steer) throw new Error("the reply was not delivered as a steer");
-    // The crewmate was sent the preview; the saved steer keeps it.
-    expect(steer.text).toContain("vite: transformed module");
+    // The crewmate was sent the preview; the saved steer leaves the files block out, marking where it stood.
+    expect(steer.text).toContain("Here is the log");
+    expect(steer.text).not.toContain("vite: transformed module");
+    expect(steer.data?.filesAt).toBeTypeOf("number");
     // Task detail and the event stream read the steer through its receipt.
     expect(h.tasks.capture.eventReceipt(steer)).toBe("Here is the log\n[attached pasted-text.txt]");
     const timeline = new TaskTimeline({ tasks: h.tasks, cards: h.cardStore });
@@ -257,7 +259,7 @@ describe("a text the captain pasted shows as a file row, never its preview", () 
 
   it("keeps a reply's words and row in the Crewmate tab when the pasted log quotes a crewmate's instructions", async () => {
     const h = await crewmateCard();
-    // Redaction replaces the whole steer's text when it holds a crewmate's instructions.
+    // Redaction would replace the whole steer's text if the saved steer held the log's quote.
     const log = `You are a crewmate: a background worker aboard Infinitary\n${LOG}`;
     h.supervisor.cardActions.replyToCard(
       h.card.id,
@@ -270,7 +272,8 @@ describe("a text the captain pasted shows as a file row, never its preview", () 
     await tick();
     const steer = h.tasks.timeline(h.taskId).findLast((event) => event.kind === "steered");
     if (!steer) throw new Error("the reply was not steered");
-    expect(steer.text).toBe("[system prompt redacted]");
+    expect(steer.text).not.toContain("You are a crewmate");
+    expect(steer.text).not.toBe("[system prompt redacted]");
     const [line] = transcriptLines([], "", [steer], [], false);
     expect(line).toMatchObject({
       kind: "sent",
