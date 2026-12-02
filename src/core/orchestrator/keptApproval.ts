@@ -727,7 +727,7 @@ export class KeptApproval {
    */
   strandGuidance(
     taskId: string,
-    rows: readonly { row: number; mark: number; scope?: string }[],
+    rows: readonly { row: number; mark: number; scope?: string; unfit?: boolean }[],
   ): number | undefined {
     const record = this.host.tasks.get(taskId);
     const authorization = standingAuthorization(record?.delivery);
@@ -743,7 +743,14 @@ export class KeptApproval {
     const kept = (guidance.stranded ?? []).filter(
       (entry) => !unread.some((row) => row.row === entry.row),
     );
-    const stranded = [...kept, ...unread.map(({ row, mark }) => ({ row, mark }))];
+    const stranded = [
+      ...kept,
+      ...unread.map(({ row, mark, unfit }) => ({
+        row,
+        mark,
+        ...(unfit ? { unfit: true as const } : {}),
+      })),
+    ];
     this.removeQueueMark(taskId, authorization);
     for (const item of authorization.queued ?? []) this.removeQueueMark(taskId, item);
     this.host.tasks.delivery.recordPermissionRecords(taskId, {
@@ -840,7 +847,7 @@ export class KeptApproval {
           ? `the captain's guidance (mark ${hold.pending}) waits for its crewmate to declare its impact`
           : hold.setAside !== undefined
             ? // i18n-exempt: served in the merge answer, stays English
-              `the captain's guidance (mark ${hold.setAside}) was set aside before its crewmate read it, and waits for the first mate's next message to put it back on its lane`
+              `the captain's guidance (mark ${hold.setAside}) was set aside before its crewmate read it, and waits for the first mate's next message to put it back on its lane${hold.unfit ? "; words of it too long for the computer the task runs on stay set aside until the task runs on another computer" : ""}`
             : undefined;
       },
       // The host's own merge queue took this version under this approval:

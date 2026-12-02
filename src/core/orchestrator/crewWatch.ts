@@ -2,6 +2,7 @@ import { resolve as resolvePath } from "node:path";
 import { reportSummary } from "@shared/feed";
 import { formatDurationShort } from "@shared/quotaSignals";
 import { cutText } from "@shared/textCut";
+import { OrderTooLongError } from "../connection/orderFrame";
 import { unstepped } from "../freeze/passSteps";
 import { capWithOverflow } from "../overflow";
 import { errorText } from "../personal/errorText";
@@ -493,6 +494,7 @@ export class CrewWatch {
         // A conversation that did not open there again: they go back unspent.
         if (caught instanceof NotOpenThere) this.core.options.inbox.reparkUndelivered(ids);
         else this.core.options.inbox.release(ids);
+        if (caught instanceof OrderTooLongError) this.noteTooLong(taskId, ids);
       }
       return;
     }
@@ -613,6 +615,23 @@ export class CrewWatch {
   }
 
   /**
+   * Its computer's link refused, as longer than one frame, an order carrying lane row `ids` alone,
+   * its context included: that computer cannot take the row as it stands, so a marked row keeps
+   * the computer (`unfit`), durably, for its set-aside and the first mate's next message
+   * (`CrewSteer`'s `putBack`). An order of several rows names none, since fewer can fit. Called
+   * once the rows are back on the lane.
+   */
+  noteTooLong(taskId: string, ids: readonly number[]): void {
+    const device = this.core.options.tasks.get(taskId)?.deviceId ?? undefined;
+    const row = ids.length === 1 ? this.core.options.inbox.get(ids[0] as number) : undefined;
+    if (device === undefined || !row?.facts || guidanceOf(row.facts) === undefined) return;
+    this.core.options.inbox.revise(row.id, {
+      facts: markUnfit(row.facts, device),
+      ...(row.ways ? { ways: row.ways } : {}),
+    });
+  }
+
+  /**
    * The ladder's loud end for a task lane: budget spent, retries stop, and
    * the stall surfaces - a feed line and an [fm-op] carrying the guidance
    * so the agent can act (the Firstmate decides whether the captain needs
@@ -622,42 +641,25 @@ export class CrewWatch {
     const title =
       this.core.tasks.get(taskId)?.title ?? this.core.options.tasks.get(taskId)?.title ?? taskId;
     const excerpt = capWithOverflow(laneText(rows.map(withoutFiles)), "escalate-guidance");
-    // A marked row its computer's link cannot carry even alone, words and pictures, keeps that
-    // computer (`unfit`): the first mate's next message leaves it set aside while the task runs
-    // there, rather than sending it to be refused again.
-    const session = this.core.tasks.get(taskId)?.session;
+    // A marked row its computer's link refused alone, context included (`noteTooLong`), keeps
+    // that computer while the task still runs there: the first mate's next message leaves it set
+    // aside rather than sending it to be refused again.
     const device = this.core.options.tasks.get(taskId)?.deviceId ?? undefined;
     const unfit = new Set(
-      session?.promptOverflow && device !== undefined
-        ? rows
-            .filter(
-              (row) =>
-                guidanceOf(row.facts) !== undefined &&
-                (session.promptOverflow?.(
-                  laneTurnText([row]),
-                  this.core.facts.rowPictures(taskId, [row]).images,
-                ) ?? 0) > 0,
-            )
-            .map((row) => row.id)
-        : [],
+      rows
+        .filter((row) => device !== undefined && guidanceOf(row.facts)?.unfit === device)
+        .map((row) => row.id),
     );
     // Setting the rows aside, the hold they leave and the first mate's wake commit together, so a
     // stop between them leaves no row set aside without its hold or its wake.
     this.core.options.inbox.transaction(() => {
-      for (const row of rows) {
-        this.core.options.inbox.markEscalated(row.id);
-        if (unfit.has(row.id) && row.facts)
-          this.core.options.inbox.revise(row.id, {
-            facts: markUnfit(row.facts, device),
-            ...(row.ways ? { ways: row.ways } : {}),
-          });
-      }
+      for (const row of rows) this.core.options.inbox.markEscalated(row.id);
       // The captain's guidance under a kept merge approval that cannot reach its crewmate holds
       // that approval until the first mate puts it back on the lane: no later mark the crewmate
       // declares can stand for words it never read, and the captain's click still stands.
       const marked = rows.flatMap((row) => {
         const mark = guidanceOf(row.facts);
-        return mark ? [{ row: row.id, ...mark }] : [];
+        return mark ? [{ row: row.id, ...mark, unfit: unfit.has(row.id) }] : [];
       });
       const stranded = this.core.settling.approvals.strandGuidance(taskId, marked);
       this.core.hooks().notifyOp(

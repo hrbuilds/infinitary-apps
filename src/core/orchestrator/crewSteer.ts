@@ -8,6 +8,7 @@ import { said, saidLine } from "@shared/i18n/said";
 import { ridingAndMore } from "@shared/pictureSets";
 import { CREWMATE_TAB_VIA, type TASK_CARD_VIA } from "@shared/provenance";
 import { keepImages } from "../attachments";
+import { OrderTooLongError } from "../connection/orderFrame";
 import { capWithOverflow, type MessageFile, withPastedFiles } from "../overflow";
 import { NotOpenThere } from "../placed/crewMachines";
 import type { SecretAskEnded } from "../secrets/asks";
@@ -864,6 +865,7 @@ export class CrewSteer {
             // A conversation that did not open there again: it goes back unspent.
             if (caught instanceof NotOpenThere) this.core.options.inbox.reparkUndelivered([id]);
             else this.core.options.inbox.release([id]);
+            if (caught instanceof OrderTooLongError) this.core.watch.noteTooLong(taskId, [id]);
             this.recordSteer(taskId, message, source, "recorded-retrying", id);
             return "recorded-retrying";
           });
@@ -1023,6 +1025,23 @@ export class CrewSteer {
   }
 
   /**
+   * A prompt an earlier run of this app handed with order `order`, carrying lane rows `rows`, runs
+   * there now that this one follows it: its kept guidance is noted delivered once the session's
+   * read names that order, as a prompt handed here is (`CrewTurns.runTurn`). Its words are not
+   * known here, so the read claims no entry of the transcript.
+   */
+  adoptPrompt(task: TaskRuntime, rows: readonly number[], order: string | undefined): void {
+    if (!order || rows.length === 0 || task.handedInputs?.some((given) => given.order === order))
+      return;
+    const input: HandedInput = {
+      ...handedInput("", rows, task.handedTurns ?? 0, order),
+      adopted: true,
+      taken: () => this.core.turns.noteKeptGuidance(task.id, rows),
+    };
+    task.handedInputs = [...(task.handedInputs ?? []), input];
+  }
+
+  /**
    * The session read an input: the one handed with the order its read names, or, from a session
    * that names none, the one input handed with those words; with two such, the read claims
    * neither, since words alone cannot say which send it took. Only then does the record note its rows
@@ -1041,6 +1060,10 @@ export class CrewSteer {
     if (!input) return;
     task.turn.noteHeard(input);
     input.taken?.();
+    if (input.adopted) {
+      task.handedInputs = task.handedInputs?.filter((given) => given !== input);
+      return;
+    }
     const note = inputNote(input.text, event.entry);
     // A steer recorded only once its session took it holds no event yet: noted then (`noteRead`).
     if (this.core.options.tasks.notePromptRows(task.id, input.rows, note) > 0)

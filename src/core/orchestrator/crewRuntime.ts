@@ -364,6 +364,8 @@ export type HandedInput = {
   read?: string;
   /** Called once, when the session's read names this input. */
   taken?: () => void;
+  /** Handed by an earlier run of this app, its words unknown here (`CrewSteer.adoptPrompt`). */
+  adopted?: true;
 };
 
 export type QueuedSteer = { inboxId: number; since: number; woken?: true };

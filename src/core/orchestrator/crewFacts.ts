@@ -208,14 +208,25 @@ export class CrewFacts {
 
   /**
    * The task's pending answer requests a prompt carrying rows `ids` lists beside them: none of
-   * those rows' own, served in the prompt itself, and none whose row waits behind guidance the
-   * conversation has not taken (`markedBehind`), which reaches the crewmate after it, on the lane.
+   * those rows' own, served in the prompt itself, and none whose own row has not reached the
+   * conversation yet and will carry it - one still on the lane, one waiting behind guidance the
+   * conversation has not taken (`markedBehind`), or one set aside holding the kept merge
+   * (`strandedRows`), which the first mate puts back.
    */
   pendingRequestsBeside(taskId: string, ids: readonly number[]): ResponseRequest[] {
+    const setAside = new Set(this.strandedRows(taskId).map((row) => row.id));
+    const coming = (id: number) => {
+      const row = this.core.options.inbox.get(id);
+      return row !== undefined && row.deliveredAt === null && row.escalatedAt === null;
+    };
     return this.core.options.inbox
       .pendingResponses(taskId)
       .filter(
-        (request) => !ids.includes(request.inboxId) && !this.markedBehind(taskId, request.inboxId),
+        (request) =>
+          !ids.includes(request.inboxId) &&
+          !setAside.has(request.inboxId) &&
+          !coming(request.inboxId) &&
+          !this.markedBehind(taskId, request.inboxId),
       );
   }
 

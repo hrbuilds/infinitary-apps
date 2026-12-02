@@ -514,6 +514,7 @@ export class CrewToolHooks {
         }
         if (event.type === "continuation_started") {
           this.core.turns.startAutonomousTurn(task, laneRowsOf(event.order));
+          this.core.steer.adoptPrompt(task, laneRowsOf(event.order), event.order);
           return;
         }
         if (event.type === "continuation_ended") {

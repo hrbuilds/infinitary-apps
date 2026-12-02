@@ -865,6 +865,7 @@ export class CrewTurns {
         );
       } else if (providerError) {
         this.core.options.inbox.release(inFlight);
+        if (tooLong) this.core.watch.noteTooLong(task.id, inFlight);
       } else if (cutByUpdate) {
         // Cut before it ended there: its words go again, due once its
         // computer is back, with no attempt spent.
