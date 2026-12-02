@@ -9,10 +9,10 @@ import { stageAtRest } from "./stack";
 import { openSize, openWindow } from "./window";
 
 /**
- * INF-7874's approved plan, part 2: one draft and one send per task, whichever of its boxes is on
- * screen, the Crewmate tab's or the one docked beside the task's browser page. A line still leaving
- * from one box cannot leave again from the other, and a refusal comes back to both with the line's
- * words, pictures, files and reason.
+ * A task keeps one draft and one send, whichever of its boxes is on screen, the Crewmate tab's or
+ * the one docked beside the task's browser page: a line still leaving from one box cannot leave
+ * again from the other, and a refusal comes back to both with the line's words, pictures, files and
+ * reason, so the box the captain returns to never offers a second copy of a line already sent.
  */
 
 const NOTES = "# Settings, Appearance\n\n- The Theme row sits under Layout.\n";
