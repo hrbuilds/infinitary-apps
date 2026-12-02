@@ -105,17 +105,17 @@ describe("a refused line weighed by the envelope its computer's link gives an or
   }
 
   /**
-   * The home starting again over the same record: its crew opens `boot` for the task, through
-   * `open`, and reads how the task's computer's link would frame an order from the link `through`
-   * last gave `boot` (`CrewMachines.frameRoom`), none until one is given. The first sweep sets
-   * the spent row aside.
+   * The home starting again over the same record: its crew opens `boot` for the task and reads
+   * how the task's computer's link would frame an order from the link `through` last gave `boot`
+   * (`CrewMachines.frameRoom`), none until one is given; the computer is in reach while `ready`
+   * says so. The first sweep sets the spent row aside.
    */
   async function restart(
     h: Awaited<ReturnType<typeof setAsideCold>>["h"],
     boot: ReturnType<typeof fakeCrewmate>,
-    open: () => Promise<typeof boot> = async () => boot,
+    ready: () => boolean = () => true,
   ) {
-    const opened = vi.fn(open);
+    const opened = vi.fn(async () => boot);
     const factory = {
       backend: "claude" as const,
       controlProfile: CLAUDE_CONTROL_PROFILE,
@@ -123,6 +123,7 @@ describe("a refused line weighed by the envelope its computer's link gives an or
     };
     const fresh = reboot(h, opened, {
       machines: workComputer(MINI, "Studio Mac mini", {
+        ready,
         frameRoom: linkRoom(boot),
         folders: () => ({ work: "/tmp/wt", sessions: "/tmp/sessions" }),
         factories: () => ({ claude: factory, pi: { ...factory, backend: "pi" as const } }),
@@ -212,37 +213,57 @@ describe("a refused line weighed by the envelope its computer's link gives an or
     await second.fresh.disposeAll();
   });
 
-  // While no link reaches the task's computer, nothing measured says the order that would carry
-  // the row is too long: it is weighed in the shortest envelope a link gives, so the refusal its
-  // old link made bars nothing and the first mate's next message puts the row back. The merge
-  // stays held under the row's new mark until the computer's link, made when the conversation
-  // opens, carries it and the crewmate's read of it is declared.
+  // While no link reaches the task's computer, it is out of reach and nothing measured says the
+  // order that would carry the row is too long: it is weighed in the shortest envelope a link
+  // gives, so the refusal its old link made bars nothing. The first mate's next message puts the
+  // row back under a higher mark and waits with it on the held lane, with no conversation opened,
+  // no attempt spent and nothing read, and the merge stays held. Once the computer's link comes
+  // back, the sweep opens the conversation and carries the row at exactly the frame; its read
+  // alone does not clear the hold, only the declaration of its new mark does.
   it("puts a set-aside relay back while no link reaches its computer, holding until read", async () => {
     const { h, cold, authorization } = await setAsideCold();
     const boot = fakeCrewmate();
     const after: Frame[] = [];
-    const { fresh, opened } = await restart(h, boot, async () => {
-      through(boot, framedPlaced(h.taskId, after, { home: homeCount() }));
-      return boot;
-    });
+    let reachable = false;
+    const { fresh, opened } = await restart(h, boot, () => reachable);
     expect(h.inbox.get(cold.id)?.escalatedAt).not.toBeNull();
     const held = () => fresh.settling.approvals.guardOf(h.taskId, authorization(), true).held?.();
     expect(held()).not.toContain("too long");
     expect(held()).toContain(`mark ${guidanceMarkOf(cold.facts)})`);
+    const steered = () =>
+      h.tasks
+        .timeline(h.taskId)
+        .find((event) => event.kind === "steered" && event.data?.inboxId === cold.id);
 
-    await fresh.steer.steerCrewmate(h.taskId, "Over to you.", "firstmate");
+    expect(await fresh.steer.steerCrewmate(h.taskId, "Over to you.", "firstmate")).toBe(
+      "recorded-held",
+    );
+    await tick();
+    const mark = guidanceMarkOf(h.inbox.get(cold.id)?.facts) ?? 0;
+    expect(mark).toBeGreaterThan(guidanceMarkOf(cold.facts) ?? 0);
+    expect(h.inbox.get(cold.id)?.escalatedAt).toBeNull();
+    expect(h.inbox.get(cold.id)?.attempts).toBe(0);
+    expect(opened).not.toHaveBeenCalled();
+    expect(after).toHaveLength(0);
+    expect((steered()?.data?.prompts as string[] | undefined) ?? []).toEqual([]);
+    expect(outstandingGuidance(authorization())).toBeDefined();
+    expect(held()).toContain(`mark ${mark})`);
+
+    // The computer's link comes back before any conversation opens on it.
+    through(boot, framedPlaced(h.taskId, after, { home: homeCount() }));
+    reachable = true;
+    expect(opened).not.toHaveBeenCalled();
+    vi.setSystemTime(Date.now() + 3_600_000);
+    await fresh.watch.sweepTaskLane(h.taskId, Date.now());
     await vi.waitFor(() =>
       expect(after.filter((frame) => frame.text.includes("Cold message."))).toHaveLength(1),
     );
     expect(opened).toHaveBeenCalled();
     const back = after.find((frame) => frame.text.includes("Cold message."));
     expect(back?.bytes).toBe(CONNECTION_MAX_FRAME_BYTES);
-    const mark = guidanceMarkOf(h.inbox.get(cold.id)?.facts) ?? 0;
-    expect(mark).toBeGreaterThan(guidanceMarkOf(cold.facts) ?? 0);
-    // Carried is not read: the merge waits on the new mark until the read is declared.
-    expect(outstandingGuidance(authorization())).toBeDefined();
     expect(held()).toContain(`mark ${mark})`);
     await readFrame(h, h.taskId, boot, back, cold.id, "id:u9");
+    expect(held()).toContain(`mark ${mark})`);
     expect(
       declareMergeGuidance(
         h.tasks,
@@ -252,6 +273,7 @@ describe("a refused line weighed by the envelope its computer's link gives an or
       ).read,
     ).toBe(true);
     expect(outstandingGuidance(authorization())).toBeUndefined();
+    expect(held()).toBeUndefined();
     await fresh.disposeAll();
   });
 
@@ -259,9 +281,11 @@ describe("a refused line weighed by the envelope its computer's link gives an or
   // whose steer is a byte past the frame in this app's spelling fits exactly in the older one, so
   // it is no row longer than any frame: its wake and hold name the order that would carry it, and
   // while the task's link speaks this app's spelling a steer into a running turn leaves it set
-  // aside. A relay a byte past the frame even in the older spelling is longer than any frame. Once
-  // the link speaks the older spelling, a steer into a running turn puts the first back, the
-  // computer takes it at exactly the frame, and the second stays set aside.
+  // aside. A relay past the frame even in the older spelling at a one-digit id, the shortest
+  // envelope any link gives, is longer than any frame. Once
+  // the computer reconnects speaking the older spelling, a steer into a running turn puts the first
+  // back, the computer takes it at exactly the frame, and the second stays set aside. The home's
+  // count runs at two digits throughout and the reconnect keeps it, so only the spelling changes.
   it("weighs a relay no frame carries by the shortest spelling a link may speak", async () => {
     initOverflowDir(scratchDir("infinitary-crew-delivery-overflow-"));
     const h = await running({ folders: () => undefined });
@@ -278,7 +302,8 @@ describe("a refused line weighed by the envelope its computer's link gives an or
     h.crewmate.finishPrompt();
     await tick();
     const frames: Frame[] = [];
-    through(h.crewmate, framedPlaced(h.taskId, frames));
+    const home = homeCount(10);
+    through(h.crewmate, framedPlaced(h.taskId, frames, { home }));
     // A steer the turn takes leaves the lane at once, so each row is kept as it was written.
     const written: InboxRow[] = [];
     h.inbox.onEnqueue((row) => written.push(row));
@@ -346,19 +371,36 @@ describe("a refused line weighed by the envelope its computer's link gives an or
       await sweep();
       expect(rowOf(words).escalatedAt).not.toBeNull();
     };
+    // Each relay's row number stays one digit here, as the probe's did, so its order's name is
+    // as long as the probe's.
     await relay(sized("Spelled message. ", 1));
     await setAside("Spelled message.");
     expect(wakes()).toHaveLength(1);
     expect(wakes()[0]).not.toContain("alone, are longer than one order");
     expect(held()).toContain("too long for the order that would carry them now");
     expect(held()).not.toContain("longer than one order to a computer that runs work can carry");
-    await relay(sized("Longest message. ", 2));
-    await setAside("Longest message.");
+    // Two bytes past here is a byte past this app's spelling at a one-digit id but fits the older
+    // spelling there, so it too is no row longer than any frame.
+    await relay(sized("Edge message. ", 2));
+    await setAside("Edge message.");
     expect(wakes()).toHaveLength(2);
-    expect(wakes()[1]).toContain("alone, are longer than one order");
+    expect(wakes()[1]).not.toContain("alone, are longer than one order");
+    expect(held()).not.toContain("longer than one order to a computer that runs work can carry");
+    // Three bytes past here is a byte past the shortest envelope: a byte off the spelling, a
+    // digit off the id.
+    await relay(sized("Longest message. ", 3));
+    await setAside("Longest message.");
+    expect(wakes()).toHaveLength(3);
+    expect(wakes()[2]).toContain("alone, are longer than one order");
     expect(held()).toContain("longer than one order to a computer that runs work can carry");
     const spelled = rowOf("Spelled message.");
     const longest = rowOf("Longest message.");
+    const edge = rowOf("Edge message.");
+    expect(
+      [spelled.id, edge.id].every(
+        (id) => String(id).length === String(writtenRow("Probe 2.").id).length,
+      ),
+    ).toBe(true);
 
     // Idle, the next message rides a prompt; into the turn it opens, a steer in this app's
     // spelling is still a byte past the frame, so both stay set aside.
@@ -369,9 +411,11 @@ describe("a refused line weighed by the envelope its computer's link gives an or
     expect(tries("Spelled message.")).toBe(INBOX_ATTEMPT_MAX);
     expect(h.inbox.get(spelled.id)?.escalatedAt).not.toBeNull();
 
-    // The link now speaks the older spelling: the next steer into that turn puts the first relay
-    // back, at exactly the frame, and leaves the second set aside.
-    through(h.crewmate, framedPlaced(h.taskId, frames, { spelling: "fm" }));
+    // The computer reconnects under the same home speaking the older spelling: the count goes on
+    // at the same width, and the next steer into that turn puts the first relay back, at exactly
+    // the frame, and leaves the second set aside.
+    expect(home.next).toBeGreaterThan(10);
+    through(h.crewmate, framedPlaced(h.taskId, frames, { home, spelling: "fm" }));
     const before = frames.length;
     await h.supervisor.steer.steerCrewmate(h.taskId, "Over to you.", "firstmate");
     await vi.waitFor(() =>
@@ -382,8 +426,11 @@ describe("a refused line weighed by the envelope its computer's link gives an or
     const back = frames.slice(before).find((frame) => frame.text.includes("Spelled message."));
     expect(back?.channel).toBe("inf:session:steer");
     expect(back?.bytes).toBe(CONNECTION_MAX_FRAME_BYTES);
+    expect(home.next).toBeLessThan(100);
     expect(tries("Longest message.")).toBe(INBOX_ATTEMPT_MAX);
     expect(h.inbox.get(longest.id)?.escalatedAt).not.toBeNull();
+    expect(tries("Edge message.")).toBe(INBOX_ATTEMPT_MAX);
+    expect(h.inbox.get(edge.id)?.escalatedAt).not.toBeNull();
     const mark = guidanceMarkOf(h.inbox.get(spelled.id)?.facts) ?? 0;
     expect(held()).toContain(`mark ${mark})`);
     await readFrame(h, h.taskId, h.crewmate, back, spelled.id, "id:u8");
