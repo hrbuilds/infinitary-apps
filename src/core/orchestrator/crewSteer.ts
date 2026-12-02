@@ -711,6 +711,25 @@ export class CrewSteer {
             recovered ||= back;
             return back;
           });
+          // A message these rows led when they went back before, still waiting, takes a mark
+          // after theirs, so a declaration through their marks never passes it unread.
+          const led = new Set(
+            putBack.flatMap(
+              (row) => guidanceOf(this.core.options.inbox.get(row)?.facts)?.leads ?? [],
+            ),
+          );
+          for (const row of [...led].sort((a, b) => a - b)) {
+            const waiting = this.core.options.inbox.get(row);
+            const marked = guidanceOf(waiting?.facts);
+            if (!waiting?.facts || !marked || waiting.deliveredAt !== null) continue;
+            if (waiting.escalatedAt !== null) continue;
+            const mark = this.core.settling.approvals.holdForGuidance(taskId);
+            if (mark === undefined) continue;
+            this.core.options.inbox.revise(row, {
+              facts: remarkGuidance(waiting.facts, mark, marked.scope, marked.leads),
+              ...(waiting.ways ? { ways: waiting.ways } : {}),
+            });
+          }
         }
         const recorded = recordMessage();
         for (const row of putBack) {

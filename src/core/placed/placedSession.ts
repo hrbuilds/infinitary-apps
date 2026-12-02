@@ -198,15 +198,9 @@ export class PlacedSession implements ModelSession {
     };
   }
 
-  async prompt(text: string, images?: SessionImage[], order?: string): Promise<void> {
-    await this.promptOrJoin(text, images, order);
-  }
+  readonly answersPrompts = true as const;
 
-  promptOrJoin(
-    text: string,
-    images?: SessionImage[],
-    order?: string,
-  ): Promise<undefined | "unread"> {
+  prompt(text: string, images?: SessionImage[], order?: string, taken?: () => void): Promise<void> {
     if (this.disposed) return Promise.reject(new Error(ENDED_TEXT));
     const orderId = order ?? `prompt:${randomUUID()}`;
     return new Promise<undefined | "unread">((resolve, reject) => {
@@ -223,6 +217,7 @@ export class PlacedSession implements ModelSession {
       this.send("inf:session:prompt", this.promptArgs(orderId, text, images)).then(
         ({ turn }) => {
           if (this.prompts.get(orderId) !== asked) return;
+          taken?.();
           asked.turn = turn;
           // The turn ended before this answer came: asked again after a drop,
           // the computer answered it as it was.

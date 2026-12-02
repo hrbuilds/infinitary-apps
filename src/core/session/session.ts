@@ -385,8 +385,14 @@ export type ModelSession = {
    * `order` is the durable id of what this prompt delivers - its owner's
    * lane rows - so a conversation held on another computer starts it once
    * however often it is asked (src/core/placed/); a session here ignores it.
+   * `taken` is called once a session that `answersPrompts` hears its computer took the prompt.
    */
-  prompt(text: string, images?: SessionImage[], order?: string): Promise<void>;
+  prompt(text: string, images?: SessionImage[], order?: string, taken?: () => void): Promise<void>;
+  /**
+   * A session on another computer: a prompt is taken only once that computer answers, and a refusal
+   * before then took nothing. A session here takes a prompt as it is called.
+   */
+  readonly answersPrompts?: true;
   /**
    * How many bytes past what one order to its computer carries this `prompt` would be, zero or
    * less when it fits; absent on a session here, where nothing bounds a prompt's size.

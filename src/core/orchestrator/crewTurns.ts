@@ -3,8 +3,7 @@ import { fileSizeWords } from "@shared/attachments";
 import type { CutOff } from "@shared/authFailure";
 import type { TurnImage } from "@shared/cards";
 import { isRepairAssessment } from "@shared/checkRepair";
-import { type ClaudeAccessSource, claudeAccessRefusedText } from "@shared/claudeAccess";
-import { isCustomApiProvider } from "@shared/customApi";
+import type { ClaudeAccessSource } from "@shared/claudeAccess";
 import type { FmEvent } from "@shared/events";
 import { reportSummary } from "@shared/feed";
 import { offeringKey } from "@shared/modelSlots";
@@ -14,7 +13,6 @@ import {
   type TypedFailure,
   turnRefusalWords,
 } from "@shared/plainProblem";
-import { PROVIDER_CATALOG } from "@shared/providers";
 import type { HandoverFile } from "@shared/work";
 import { ComputerBehindError } from "../connection/contractChanges";
 import { OrderTooLongError } from "../connection/orderFrame";
@@ -36,7 +34,7 @@ import type { CrewCore } from "./crewCore";
 import { handedDirections, servesDirections } from "./crewDirections";
 import { isStandingNotice } from "./crewFacts";
 import { type MoveAsk, SUPERVISOR_STEER, type TaskRuntime } from "./crewRuntime";
-import { isSignInFailure, signInProvider } from "./crewSignIn";
+import { isSignInFailure, signInCardText, signInProvider } from "./crewSignIn";
 import type { PersonalLiveDelegate } from "./crewSupervisorOptions";
 import { isSignInFailure, signInProvider } from "./crewTurnSignIn";
 import { updatePauseLine } from "./crewUpdates";
@@ -299,7 +297,7 @@ export class CrewTurns {
       let order = laneOrder(ids);
       // A computer that runs work takes one frame of its link per order, this turn's context
       // included: the lane's last rows that would pass it leave the prompt, unspent, and go in the
-      // next one. The first row always goes; a prompt still too long is refused there and retried.
+      // next one. The first row always goes; a prompt still too long is refused there.
       const rows = options.rows ? [...options.rows] : [];
       while (
         rows.length > 1 &&
@@ -326,9 +324,18 @@ export class CrewTurns {
       const conversation = task.session?.sessionId;
       if (directions && conversation)
         task.directions = handedDirections(conversation, directions, served);
-      this.noteKeptGuidance(task.id, ids, options.announce === true);
+      // Kept guidance is noted delivered once the session took it: a session on another computer
+      // takes it when that computer answers, and one its link refused stays waiting.
+      let noted = false;
+      const taken = () => {
+        if (noted) return;
+        noted = true;
+        this.noteKeptGuidance(task.id, ids, options.announce === true);
+      };
+      if (!task.session?.answersPrompts) taken();
       this.core.steer.handPrompt(task, ids, served, served.length - lane, order);
-      if (laneImages?.length) await task.session?.prompt(served, laneImages, order);
+      if (task.session?.answersPrompts) await task.session.prompt(served, laneImages, order, taken);
+      else if (laneImages?.length) await task.session?.prompt(served, laneImages, order);
       else if (order) await task.session?.prompt(served, undefined, order);
       else await task.session?.prompt(served);
       if (this.core.disposed()) return;
@@ -365,8 +372,11 @@ export class CrewTurns {
         this.turnComplete(task);
       } else if (caught instanceof OrderTooLongError) {
         // Its computer's link refused the prompt as longer than one frame before it was sent: no
-        // model took it, and its rows go back on the provider retry ladder, the task open.
+        // model took it. The same words are refused the same way however long a retry waits, so
+        // its rows spend an attempt each time, as a refusal does, and are set aside after the
+        // last one; the task stays open.
         task.lastTurnError ??= message;
+        task.lastTurnTooLong = true;
         this.turnComplete(task);
       } else if (isSignInFailure(task.session?.controlProfile, message)) {
         // A sign-in the provider refused as the turn started (Pi's "No API
@@ -393,6 +403,7 @@ export class CrewTurns {
     task.lastTurnError = undefined;
     task.lastTurnCutOff = undefined;
     task.lastTurnContextOverflow = undefined;
+    task.lastTurnTooLong = undefined;
     task.lastTurnRefused = undefined;
     task.lastEventAt = this.core.now();
     task.clientLetGo = undefined;
@@ -423,36 +434,17 @@ export class CrewTurns {
     this.core.options.browsers?.turn?.(task.id, true);
   }
 
-  /**
-   * The sign-in card's body, in product words from what the host knows - the
-   * crewmate's provider and connection - and never the failure's own text: a
-   * client's words name a terminal command, and Pi's add its sign-in
-   * instructions and paths into the app's files. The raw text stays on the
-   * task's timeline and behind its feed line. A custom connection is named,
-   * with the way to check it again, since a sign-in is not what it needs.
-   */
+  /** The sign-in card's body (`signInCardText`), from what the host knows of the task. */
   private signInCardBody(task: TaskRuntime): string {
-    // A task on another computer runs on that computer's own sign-in, so
-    // that is where the captain signs in again (docs/helper.md, "Its own
-    // sign-ins"); this Mac's own account is not the one that lapsed.
     const record = this.core.options.tasks.get(task.id);
     const device = record?.deviceId;
-    const where = device ? this.core.options.machines?.placeOf(device).where : undefined;
-    const crewmate = where ? `The crewmate ${where}` : "The crewmate";
-    const provider = signInProvider(task.session?.modelRef()?.provider, record?.model);
-    if (provider && isCustomApiProvider(provider)) {
-      const label = task.accountId
-        ? this.core.options.accounts?.labelOf(task.accountId)
-        : undefined;
-      const connection = label ? `${label}, your custom connection` : "its custom connection";
-      return `${crewmate} could not reach ${connection}. In Settings → Intelligence, press Edit on ${label ? "it" : "that connection"}${where ? ` ${where}` : ""}, then Save to check it again.`;
-    }
-    // Claude access set up for Claude Code is renewed where the person
-    // renews it for Claude Code, never with a sign-in here.
-    const access = this.localAccess(task);
-    if (access) return claudeAccessRefusedText(crewmate, access, where);
-    const name = PROVIDER_CATALOG.find((entry) => entry.id === provider)?.name;
-    return `${crewmate} could not reach ${name ?? "its subscription"}, which needs you to sign in again${where ? ` ${where}` : ""}.`;
+    const label = task.accountId ? this.core.options.accounts?.labelOf(task.accountId) : undefined;
+    return signInCardText({
+      where: device ? this.core.options.machines?.placeOf(device).where : undefined,
+      provider: signInProvider(task.session?.modelRef()?.provider, record?.model),
+      label,
+      access: this.localAccess(task),
+    });
   }
 
   /**
@@ -746,6 +738,7 @@ export class CrewTurns {
     // wakes the task next opens another fresh conversation rather than
     // failing in this one again (`contextSpent`).
     const overflowed = providerError !== undefined && task.lastTurnContextOverflow === true;
+    const tooLong = providerError !== undefined && task.lastTurnTooLong === true;
     // The words the stuck count compares a refusal by: the backend's typed
     // refusal of the conversation, whose words name a fresh message each
     // time, else a request refused as malformed, read from its words.
@@ -758,6 +751,7 @@ export class CrewTurns {
     task.lastTurnError = undefined;
     task.lastTurnCutOff = undefined;
     task.lastTurnContextOverflow = undefined;
+    task.lastTurnTooLong = undefined;
     task.lastTurnRefused = undefined;
     task.lastTurnBypassWithheld = undefined;
     const recoverContext = overflowed && !task.contextRecovered;
@@ -854,7 +848,7 @@ export class CrewTurns {
         // They are in the conversation that overflowed, and sending them
         // into it again only fails again: the first mate hears below.
         this.core.options.inbox.ack(inFlight);
-      } else if (providerError && !signInFailure) {
+      } else if (providerError && !signInFailure && !tooLong) {
         // A spent allowance is not asked again before its reset.
         released = this.core.options.inbox.releaseAfterProviderFailure(
           inFlight,
@@ -887,7 +881,11 @@ export class CrewTurns {
     // timeline. A failed turn that carried no guidance has no retry, so it
     // is reported as it always was.
     const retrying =
-      providerError !== undefined && !signInFailure && !overflowed && inFlight.length > 0;
+      providerError !== undefined &&
+      !signInFailure &&
+      !tooLong &&
+      !overflowed &&
+      inFlight.length > 0;
     const firstFailure = !retrying || outage.failures === 0;
     const stuckAt = bypassWithheld ? 1 : STUCK_REFUSAL_LIMIT;
     const stuck = retrying && !cutOff && released !== undefined && released.refusals >= stuckAt;

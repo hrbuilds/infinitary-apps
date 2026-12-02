@@ -322,6 +322,8 @@ export type TaskRuntime = {
   lastTurnCutOff?: CutOff;
   /** `lastTurnError` is the model's context limit, as the backend typed it. */
   lastTurnContextOverflow?: true;
+  /** `lastTurnError` is its computer's link refusing the prompt as longer than one frame. */
+  lastTurnTooLong?: true;
   /** `lastTurnError` is the model refusing the conversation, as the backend typed it. */
   lastTurnRefused?: { category?: string };
   /** `lastTurnError` is a Claude Code policy that turned permission bypass off, as the backend typed it. */
