@@ -792,10 +792,13 @@ export class KeptApproval {
     if (!record || !authorization || !guidance?.stranded?.length) return;
     let latest = guidance.latest;
     const kept: typeof guidance.stranded = [];
+    const vacated = [...(guidance.vacated ?? [])];
     for (const entry of [...guidance.stranded].sort((a, b) => a.row - b.row)) {
       const outcome = putBack(entry.row, latest + 1, guidance.scope);
-      if (outcome === "back") latest += 1;
-      else if (outcome === "kept") kept.push(entry);
+      if (outcome === "back") {
+        latest += 1;
+        vacated.push(entry.mark);
+      } else if (outcome === "kept") kept.push(entry);
     }
     this.host.tasks.delivery.recordPermissionRecords(taskId, {
       mergeAuthorization: {
@@ -805,6 +808,7 @@ export class KeptApproval {
           latest,
           at: this.host.now(),
           stranded: kept.length > 0 ? kept : undefined,
+          vacated: vacated.length > 0 ? vacated : undefined,
         },
       },
     });

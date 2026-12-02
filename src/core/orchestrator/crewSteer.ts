@@ -31,7 +31,6 @@ import { retiredResumeText } from "./crewSessions";
 import { laneOrder } from "./crewTurns";
 import { briefedPicturesLine, pendingPicturesLine } from "./handedPictures";
 import { isCaptainGuidance } from "./mergeAuthorization";
-import { candidateFrameBytes } from "./promptContext";
 import { describeStatus } from "./settleService";
 import { toldInCrewmateTabLine } from "./threadWords";
 import {
@@ -704,16 +703,17 @@ export class CrewSteer {
             // sent there unchanged it is only refused again (`CrewFacts.guidanceUnfit`).
             if (this.core.facts.guidanceUnfit(taskId, row, { mark, scope }) !== undefined)
               return kept.escalatedAt !== null ? "kept" : "gone";
-            // It goes back on a weight that counts the request id at its shortest, so it keeps
-            // its refusal with that weight: refused again, it is set aside at once, and that
-            // weight bars an order no shorter (`CrewWatch.releaseTooLong`).
+            // A route its link never refused is weighed under the shortest request id, so the
+            // row keeps its refusal, marked tried: refused again, it is set aside at once
+            // (`CrewWatch.releaseTooLong`).
             const refused = guidanceOf(kept.facts)?.refused;
             const back = this.core.options.inbox.putBack(row, {
               facts: markRefused(
                 remarkGuidance(kept.facts, mark, scope),
                 refused && {
                   bytes: refused.bytes,
-                  tried: candidateFrameBytes(this.core, taskId, row, { remark: { mark, scope } }),
+                  ...(refused.rooms ? { rooms: refused.rooms } : {}),
+                  tried: true,
                 },
               ),
               ...(kept.ways ? { ways: kept.ways } : {}),

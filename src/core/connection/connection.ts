@@ -1614,11 +1614,13 @@ export function startConnection(options: ConnectionOptions): HomeConnection {
       const client = workClient(deviceId, askOptions?.anyVersion === true);
       if (!client) return Promise.reject(new DeviceOutOfReachError());
       const id = nextAsk++;
-      const frame = () =>
-        JSON.stringify({
+      const spelled = channelIn(channel, client.spelling);
+      let text: string;
+      try {
+        text = JSON.stringify({
           t: "invoke",
           id,
-          channel: channelIn(channel, client.spelling),
+          channel: spelled,
           args: invokeArgs(args),
         });
       let text: string | undefined;
@@ -1630,7 +1632,8 @@ export function startConnection(options: ConnectionOptions): HomeConnection {
       // The computer cuts the link on a longer frame, losing every order on it; this one alone is
       // refused, and its sender keeps what it carried.
       const bytes = Buffer.byteLength(text, "utf8");
-      if (bytes > CONNECTION_MAX_FRAME_BYTES) return Promise.reject(new OrderTooLongError(bytes));
+      if (bytes > CONNECTION_MAX_FRAME_BYTES)
+        return Promise.reject(new OrderTooLongError(bytes, { channel, id, spelled }));
       return new Promise((resolve, reject) => {
         client.asked.set(id, { resolve, reject });
         // An order waits its turn for room rather than piling up behind the

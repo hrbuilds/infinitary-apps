@@ -121,6 +121,8 @@ describe("a line its computer's link refused as longer than one frame", () => {
     expect(h.inbox.get(big.id)?.escalatedAt).not.toBeNull();
     expect(guidanceOf(h.inbox.get(big.id)?.facts)?.refused).toEqual({
       bytes: frames.filter((frame) => frame.text.includes("Big message.")).at(-1)?.bytes,
+      // Its prompts went at one-digit ids in the own spelling, which add nothing to the weight.
+      rooms: { prompt: 0 },
     });
     expect(held()).toContain("longer than one order to a computer that runs work can carry");
     const wakes = h.inbox
@@ -276,6 +278,8 @@ describe("a line its computer's link refused as longer than one frame", () => {
     expect(h.inbox.get(big.id)?.escalatedAt).toBeNull();
     expect(guidanceOf(h.inbox.get(big.id)?.facts)?.refused).toEqual({
       bytes: frames.filter((frame) => frame.text.includes("Big message.")).at(-1)?.bytes,
+      // Its prompts went at one-digit ids in the own spelling, which add nothing to the weight.
+      rooms: { prompt: 0 },
     });
     await h.supervisor.disposeAll();
 
@@ -529,6 +533,7 @@ describe("a line its computer's link refused as longer than one frame", () => {
     expect(near.escalatedAt).not.toBeNull();
     expect(guidanceOf(near.facts)?.refused).toEqual({
       bytes: frames.filter((frame) => frame.text.includes("Near message.")).at(-1)?.bytes,
+      rooms: { prompt: 0 },
     });
     expect(wakes()).toHaveLength(2);
 
@@ -578,12 +583,11 @@ describe("a line its computer's link refused as longer than one frame", () => {
   });
 
   // A connection that has asked ten orders numbers its next with two digits, a byte longer than
-  // the shortest id the first mate's message weighs a set-aside row under (`candidateFrameBytes`).
-  // A relay one byte past the frame under that id fits that weight to the byte: the first mate's
-  // message puts it back, the link refuses it unsent, and it is set aside again after that one
-  // attempt, still holding, with no new ladder. The next message leaves it set aside without
-  // trying it, and once "Each model's limit" makes the prompt shorter, the same computer takes it.
-  it("sets a relay aside again at once when its link refuses the order its weight let back", async () => {
+  // the shortest id `candidateFrameBytes` weighs under. A relay one byte past the frame at such an
+  // id would fit that weight to the byte, but its refusal keeps the byte the link's id added
+  // (`rooms`): the first mate's next message leaves it set aside without trying it again, and
+  // once "Each model's limit" makes the prompt shorter, the same computer takes it.
+  it("keeps a relay its link refused at a two-digit id set aside until its order fits as that link frames it", async () => {
     initOverflowDir(scratchDir("infinitary-crew-delivery-overflow-"));
     let point: SummaryPoint = "automatic";
     const h = await running({ folders: () => undefined }, fakeCrewmate(), {
@@ -661,41 +665,32 @@ describe("a line its computer's link refused as longer than one frame", () => {
     expect(edge.escalatedAt).not.toBeNull();
     expect(wakes()).toHaveLength(1);
 
-    // Weighed under the shortest id it fits to the byte, so the message puts it back; the link,
-    // two digits into its count, refuses it, and the lane sets it aside after that one attempt.
+    // The link refused it two digits into its count, which added one byte to its frame: weighed as
+    // that link frames it, the order that would carry it now is no shorter, so the next message
+    // goes alone and leaves it set aside, untried and holding.
+    expect(guidanceOf(edge.facts)?.refused).toEqual({
+      bytes: CONNECTION_MAX_FRAME_BYTES + 1,
+      rooms: { prompt: 1 },
+    });
     await h.supervisor.steer.steerCrewmate(h.taskId, "Any news?", "firstmate");
-    await vi.waitFor(() => expect(tries("Edge message.")).toBe(INBOX_ATTEMPT_MAX + 1));
-    expect(frames.at(-1)?.bytes).toBe(CONNECTION_MAX_FRAME_BYTES + 1);
-    await tick();
-    await sweep();
-    expect(tries("Edge message.")).toBe(INBOX_ATTEMPT_MAX + 1);
-    expect(h.inbox.get(edge.id)?.escalatedAt).not.toBeNull();
-    expect(authorization().guidance?.stranded?.map((entry) => entry.row)).toEqual([edge.id]);
-    expect(guidanceOf(h.inbox.get(edge.id)?.facts)?.refused?.bytes).toBe(
-      CONNECTION_MAX_FRAME_BYTES + 1,
-    );
-    const hold = () => h.supervisor.settling.approvals.guidanceHoldOf(h.taskId, authorization());
-    expect(hold()).toMatchObject({ setAside: guidanceMarkOf(h.inbox.get(edge.id)?.facts) });
-    expect(
-      keptNote("guidance", "a".repeat(40), "GitHub", undefined, undefined, undefined, hold()),
-    ).toContain("too long for the order that would carry them now");
-    expect(wakes()).toHaveLength(2);
-    expect(frames.some((frame) => frame.text.includes("Any news?"))).toBe(false);
-
-    // The order that would carry it is no shorter than the one refused: left set aside, untried.
-    await h.supervisor.steer.steerCrewmate(h.taskId, "Still there?", "firstmate");
     await vi.waitFor(() =>
-      expect(frames.some((frame) => frame.text.includes("Still there?"))).toBe(true),
+      expect(frames.some((frame) => frame.text.includes("Any news?"))).toBe(true),
     );
     h.crewmate.finishPrompt();
     await tick();
     await sweep();
-    expect(tries("Edge message.")).toBe(INBOX_ATTEMPT_MAX + 1);
+    expect(tries("Edge message.")).toBe(INBOX_ATTEMPT_MAX);
     expect(h.inbox.get(edge.id)?.escalatedAt).not.toBeNull();
+    expect(authorization().guidance?.stranded?.map((entry) => entry.row)).toEqual([edge.id]);
+    const hold = () => h.supervisor.settling.approvals.guidanceHoldOf(h.taskId, authorization());
     expect(hold()).toMatchObject({
       setAside: guidanceMarkOf(h.inbox.get(edge.id)?.facts),
       unfit: "context",
     });
+    expect(
+      keptNote("guidance", "a".repeat(40), "GitHub", undefined, undefined, undefined, hold()),
+    ).toContain("too long for the order that would carry them now");
+    expect(wakes()).toHaveLength(1);
 
     // "Each model's limit" makes the idle task's next prompt shorter, and the same computer takes
     // it whole.
@@ -958,6 +953,174 @@ describe("a line its computer's link refused as longer than one frame", () => {
     expect(outstandingGuidance(authorization())).toBeUndefined();
   });
 
+  // A relay its link refused only as a prompt, with the prompt's summary rule, goes back on the
+  // first mate's message as a steer into a running turn. That steer fails for another reason and
+  // the turn ends, so the next prompt carries the relay and the link refuses it again: it is set
+  // aside after that one attempt, still holding, and only the mark it now carries holds the
+  // merge. A later message into a running turn puts it back as a steer of the same weight, which
+  // the same computer takes, since the link refused the prompt, never that steer.
+  it("keeps a relay's prompt refusal apart from the steer that later carries it", async () => {
+    initOverflowDir(scratchDir("infinitary-crew-delivery-overflow-"));
+    const h = await running({ folders: () => undefined });
+    h.tasks.placement.setDevice(h.taskId, MINI);
+    seedDelivery(h.tasks, h.taskId, { mergeAuthorization: standingApproval() });
+    vi.spyOn(h.supervisor.settling.approvals, "preflight").mockReturnValue({ wait: "guidance" });
+    h.supervisor.setFirstmateHooks({
+      notifyOp: (wake, origin, ref) => {
+        h.inbox.enqueueWake(FIRSTMATE_RECIPIENT, wake, origin, ref);
+      },
+      notifyCaptainChoice: vi.fn(),
+      retryConverse: vi.fn(),
+    });
+    h.crewmate.finishPrompt();
+    await tick();
+    const frames: Frame[] = [];
+    // Its first steer is refused as a turn that did not take it; every order before it is a prompt.
+    through(h.crewmate, framedPlaced(h.taskId, frames, { refuseSteers: 1 }));
+    const relay = (words: string) =>
+      h.supervisor.steer.steerCrewmate(h.taskId, words, "firstmate", { captainWords: true });
+    const authorization = () => {
+      const kept = h.tasks.get(h.taskId)?.delivery?.mergeAuthorization;
+      if (!kept) throw new Error("the kept merge approval ended");
+      return kept;
+    };
+    const held = () =>
+      h.supervisor.settling.approvals.guardOf(h.taskId, authorization(), true).held?.();
+    const rowOf = (words: string) => {
+      const row = [...h.inbox.allFor(h.taskId), ...h.inbox.inFlight(h.taskId)].find((each) =>
+        laneTurnText([each]).includes(words),
+      );
+      if (!row) throw new Error(`no lane row carries ${words}`);
+      return row;
+    };
+    const tries = (words: string) => frames.filter((frame) => frame.text.includes(words)).length;
+    const wakes = () =>
+      h.inbox
+        .allFor(FIRSTMATE_RECIPIENT)
+        .filter((row) => row.facts?.kind === "guidance-set-aside")
+        .map(renderWake);
+    const notes = () =>
+      h.events.flatMap((event) => (event.type === "firstmate_note" ? [event.text] : []));
+    const sweep = async () => {
+      vi.setSystemTime(Date.now() + 3_600_000);
+      await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now());
+      await tick();
+    };
+
+    await relay("Probe.");
+    await vi.waitFor(() => expect(frames).toHaveLength(1));
+    const probe = rowOf("Probe.");
+    await readFrame(h, h.taskId, h.crewmate, frames[0], probe.id, "id:u2");
+    h.crewmate.finishPrompt();
+    await tick();
+    declareMergeGuidance(
+      h.tasks,
+      h.taskId,
+      {
+        mark: guidanceMarkOf(probe.facts) ?? 0,
+        impact: "none",
+        evidence: "It asks for nothing new.",
+      },
+      Date.now(),
+    );
+    const opening = "Route message. ";
+    await relay(
+      `${opening}${"a".repeat(CONNECTION_MAX_FRAME_BYTES + 1 - (frames[0] as Frame).bytes + "Probe.".length - opening.length)}`,
+    );
+    await vi.waitFor(() => expect(tries("Route message.")).toBe(1));
+    await tick();
+    for (let hour = 1; hour <= 16 && tries("Route message.") < INBOX_ATTEMPT_MAX; hour += 1)
+      await sweep();
+    await sweep();
+    const routed = rowOf("Route message.");
+    const firstMark = guidanceMarkOf(routed.facts) ?? 0;
+    expect(routed.escalatedAt).not.toBeNull();
+    expect(wakes()).toHaveLength(1);
+    expect(wakes()[0]).toContain(`after ${INBOX_ATTEMPT_MAX} attempts and was set aside`);
+
+    // Idle, the next message rides a prompt, which leaves the relay set aside; its turn runs.
+    await h.supervisor.steer.steerCrewmate(h.taskId, "Any news?", "firstmate");
+    await vi.waitFor(() =>
+      expect(frames.some((frame) => frame.text.includes("Any news?"))).toBe(true),
+    );
+    expect(tries("Route message.")).toBe(INBOX_ATTEMPT_MAX);
+
+    // Into that turn the next message puts the relay back as a steer, which the turn does not take.
+    await h.supervisor.steer.steerCrewmate(h.taskId, "Over to you.", "firstmate");
+    await vi.waitFor(() => expect(tries("Route message.")).toBe(INBOX_ATTEMPT_MAX + 1));
+    const steered = frames.filter((frame) => frame.text.includes("Route message.")).at(-1);
+    expect(steered?.channel).toBe("inf:session:steer");
+    expect(steered?.bytes).toBeLessThanOrEqual(CONNECTION_MAX_FRAME_BYTES);
+    const secondMark = guidanceMarkOf(h.inbox.get(routed.id)?.facts) ?? 0;
+    expect(secondMark).toBeGreaterThan(firstMark);
+
+    // The turn ends; the next prompt carries the relay with its rule, and the link refuses it.
+    h.crewmate.finishPrompt();
+    await tick();
+    await sweep();
+    await vi.waitFor(() => expect(tries("Route message.")).toBe(INBOX_ATTEMPT_MAX + 2));
+    const prompted = frames.filter((frame) => frame.text.includes("Route message.")).at(-1);
+    expect(prompted?.channel).toBe("inf:session:prompt");
+    expect(prompted?.bytes).toBeGreaterThan(CONNECTION_MAX_FRAME_BYTES);
+    await tick();
+    await sweep();
+    expect(tries("Route message.")).toBe(INBOX_ATTEMPT_MAX + 2);
+    expect(h.inbox.get(routed.id)?.escalatedAt).not.toBeNull();
+    expect(authorization().guidance?.stranded).toEqual([{ row: routed.id, mark: secondMark }]);
+    expect(wakes()).toHaveLength(2);
+    expect(wakes()[1]).toContain("after 1 attempt and was set aside");
+    expect(wakes()[1]).toContain("too long for one order to the computer the task runs on with");
+    expect(notes().filter((note) => note.includes("could not be delivered"))).toEqual([
+      `Guidance for "Count presses" could not be delivered after ${INBOX_ATTEMPT_MAX} attempts.`,
+      'Guidance for "Count presses" could not be delivered after 1 attempt.',
+    ]);
+    // Only the mark the relay now carries holds the merge; the one it carried before names no
+    // words, so nothing asks for it and its declaration is refused.
+    expect(outstandingGuidance(authorization())).toBe(secondMark);
+    expect(held()).toContain(`mark ${secondMark}`);
+    expect(held()).not.toContain(`mark ${firstMark})`);
+    expect(held()).not.toContain("waits for its crewmate to declare");
+    const vacated = declareMergeGuidance(
+      h.tasks,
+      h.taskId,
+      { mark: firstMark, impact: "changed-work", evidence: "It changes the work." },
+      Date.now(),
+    );
+    expect(vacated.read).toBe(false);
+    expect(vacated.text).toContain(`mark ${firstMark} named now go under a newer mark`);
+    expect(h.tasks.get(h.taskId)?.delivery?.mergeAuthorization?.status).toBe("standing");
+
+    // Idle again, a prompt still cannot carry it; a message into the turn that prompt opens puts
+    // it back as a steer of the same weight, and the same computer takes it.
+    await h.supervisor.steer.steerCrewmate(h.taskId, "Hello.", "firstmate");
+    await vi.waitFor(() =>
+      expect(frames.some((frame) => frame.text.includes("Hello."))).toBe(true),
+    );
+    expect(tries("Route message.")).toBe(INBOX_ATTEMPT_MAX + 2);
+    const before = frames.length;
+    await h.supervisor.steer.steerCrewmate(h.taskId, "Final.", "firstmate");
+    await vi.waitFor(() =>
+      expect(frames.slice(before).some((frame) => frame.text.includes("Route message."))).toBe(
+        true,
+      ),
+    );
+    const back = frames.slice(before).find((frame) => frame.text.includes("Route message."));
+    expect(back?.channel).toBe("inf:session:steer");
+    expect(back?.bytes).toBe(steered?.bytes);
+    const mark = guidanceMarkOf(h.inbox.get(routed.id)?.facts) ?? 0;
+    expect(held()).toContain(`mark ${mark})`);
+    await readFrame(h, h.taskId, h.crewmate, back, routed.id, "id:u8");
+    expect(
+      declareMergeGuidance(
+        h.tasks,
+        h.taskId,
+        { mark, impact: "none", evidence: "It asks for nothing new." },
+        Date.now(),
+      ).read,
+    ).toBe(true);
+    expect(outstandingGuidance(authorization())).toBeUndefined();
+  });
+
   // A relay whose line alone passes one frame rides its last attempt behind a renewed
   // conversation's reason. The link's refusal of that order stays on the relay, since the reason
   // leads the prompt and is no row beside it, so the sweep at the next launch, with no runtime,
@@ -1010,7 +1173,7 @@ describe("a line its computer's link refused as longer than one frame", () => {
       .allFor(h.taskId)
       .find((row) => laneTurnText([row]).includes("Big message."));
     if (!big) throw new Error("the big message left the lane");
-    expect(guidanceOf(big.facts)?.refused).toEqual({ bytes: last?.bytes });
+    expect(guidanceOf(big.facts)?.refused).toEqual({ bytes: last?.bytes, rooms: { prompt: 0 } });
     await h.supervisor.disposeAll();
 
     const boot = fakeCrewmate();

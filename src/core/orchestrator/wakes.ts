@@ -571,12 +571,22 @@ export function remarkGuidance(
 }
 
 /**
- * The frame bytes its computer's link found in an order carrying one lane row alone. `tried` is the
- * frame the first mate's message weighed the row at when it put it back (`candidateFrameBytes`),
- * which counts the request id at its shortest, so the link can still find it longer; `past` is
- * such a weight the link then refused, which an order no shorter cannot pass (`overFrame`).
+ * The frame bytes its computer's link found in an order carrying one lane row alone. `rooms` holds,
+ * for each route whose order the link refused, a steer or a prompt, the bytes that link's own
+ * request id and spelling added past the frame `candidateFrameBytes` weighs (`OrderTooLongError`),
+ * so the same route's order is weighed again as that link framed it (`overFrame`). `tried` marks a
+ * row the first mate's message put back since on a weight its link has not refused, and `again` one
+ * whose link refused it then, which spent its ladder at that one attempt.
  */
-export type GuidanceRefusal = { bytes: number; tried?: number; past?: number };
+export type GuidanceRefusal = {
+  bytes: number;
+  rooms?: Partial<Record<FrameRoute, number>>;
+  tried?: true;
+  again?: true;
+};
+
+/** The order that carries a lane row to a computer that runs work: a steer into a running turn, or a prompt. */
+export type FrameRoute = "steer" | "prompt";
 
 /**
  * Why a refused row cannot go to a framed link (`refusedKind`): its line alone passes every such

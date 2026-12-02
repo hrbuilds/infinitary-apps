@@ -11,6 +11,10 @@ What the first mate is now told:
 
 - When they were too long only with what their order carried beside them, such as pending answers listed beside them or the summary rule, the wake instead says the first mate's message puts back only those the order that would carry them then can take, as a steer into a turn running there carries the words alone and a prompt fits once less rides beside them, and leaves the rest set aside until a later message finds an order that fits; it can `move_task` the task to this computer if they must go sooner. The wake may be read after that changed, so it names the condition rather than the fit when it was queued.
 
+- A row put back that its computer's link refuses again on that one send is set aside at once, and the wake then says the guidance could not be delivered after 1 attempt, rather than the 3 attempts an ordinary set-aside takes.
+
+- The mark words carried before they went back under a new one is never named to the crewmate as one to declare, and `check_change captainGuidance` refuses it, saying those words now go under a newer mark, which the crewmate declares once it has read them.
+
 - The kept-merge wait line for set-aside guidance (`keptNote`) and the merge answer's hold (`KeptApproval.guardOf`) read the current fit of the order that would carry the words now and say which of the two cases holds, with the same ways on: a steer into a running turn or a prompt with less beside them, or a move.
 
 Before, the host ended the approval in front and every queued approval, so the captain had to approve again.
@@ -22,4 +26,4 @@ Each rule this revision adds names its one home:
 - That the next message puts the set-aside words back, and that the first mate never sends them itself: the `guidance-set-aside` wake.
 - That words too long for the task's computer stay set aside until they fit, and the two ways on: the `guidance-set-aside` wake, repeated in the kept-merge wait line and the merge answer's hold while they hold that merge.
 
-No served sentence is removed or altered, and the fixed context does not grow: these sentences ride only that wake, that wait line and that hold, and only while such words are set aside.
+Apart from the attempt count of a set-aside after one refused send, no served sentence is removed or altered, and the fixed context does not grow: these sentences ride only that wake, that wait line and that hold, and only while such words are set aside.

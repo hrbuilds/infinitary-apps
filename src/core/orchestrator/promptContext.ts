@@ -11,6 +11,7 @@ import { servesDirections } from "./crewDirections";
 import type { TaskRuntime } from "./crewRuntime";
 import { PENDING_RESPONSES_END, PENDING_RESPONSES_OPENING } from "./reportWakes";
 import {
+  type FrameRoute,
   type GuidanceRefusal,
   type GuidanceUnfit,
   guidanceOf,
@@ -88,16 +89,17 @@ export type Remark = { mark: number; scope?: string };
  * report the last turn kept, the directions, the other pending requests, the review assignment and
  * the home's summary rule. Read without claiming, telling or writing anything. A task with no
  * runtime opens a new conversation, which hears the directions; a review assignment counts as
- * last served. `bare` weighs the shortest order any route makes of the line: a steer.
+ * last served. `bare` weighs the shortest order any route makes of the line: a steer. Answers the
+ * route with the bytes, since a link's refusal of one route says nothing of the other's frame.
  */
 export function candidateFrameBytes(
   core: CrewCore,
   taskId: string,
   id: number,
   { remark, bare = false }: { remark?: Remark; bare?: boolean } = {},
-): number {
+): { bytes: number; route: FrameRoute } {
   const row = core.options.inbox.get(id);
-  if (!row) return 0;
+  if (!row) return { bytes: 0, route: "steer" };
   const facts =
     remark && row.facts ? remarkGuidance(row.facts, remark.mark, remark.scope) : row.facts;
   const lines = laneTurnText([{ ...row, facts, cuts: 0 }]);
@@ -124,7 +126,8 @@ export function candidateFrameBytes(
       ),
       FIRST_REQUEST_ID,
     ) + pictures;
-  if (bare || steersNow(core, taskId)) return frame("inf:session:steer", lines, [id], undefined);
+  if (bare || steersNow(core, taskId))
+    return { bytes: frame("inf:session:steer", lines, [id], undefined), route: "steer" };
   const task = core.tasks.get(taskId);
   const leading = core.options.inbox
     .pending(taskId, core.now(), { maxAttempts: INBOX_ATTEMPT_MAX })
@@ -149,7 +152,7 @@ export function candidateFrameBytes(
     },
     true,
   );
-  return frame("inf:session:prompt", served, ids, summaryRule(core));
+  return { bytes: frame("inf:session:prompt", served, ids, summaryRule(core)), route: "prompt" };
 }
 
 /**
@@ -180,23 +183,24 @@ function summaryRule(core: CrewCore): SessionCompaction {
  */
 export function refusedKind(core: CrewCore, taskId: string, id: number): GuidanceUnfit | undefined {
   const refused = guidanceOf(core.options.inbox.get(id)?.facts)?.refused;
-  // Put back on a weight its link never refused since, the row was not refused again.
-  if (refused === undefined || (refused.tried !== undefined && refused.past === undefined))
-    return undefined;
+  // Put back on a weight its link has not refused since, the row was not refused again.
+  if (refused === undefined || refused.tried) return undefined;
   return overFrame(candidateFrameBytes(core, taskId, id, { bare: true }), refused)
     ? "bare"
     : "context";
 }
 
 /**
- * Whether an order of `bytes`, as `candidateFrameBytes` weighs it, cannot pass its link: past one
- * frame, or no shorter than a weight the link already refused once the row went back on it
- * (`refused.past`), since the connection's request id only grows.
+ * Whether an order `candidateFrameBytes` weighs cannot pass its link: past one frame as the link
+ * that refused the same route framed it, its request id and spelling included (`refused.rooms`).
+ * A route no link refused is weighed under the shortest id, so the connection's own count can
+ * still find it longer and refuse it unsent (`CrewWatch.releaseTooLong`).
  */
-export function overFrame(bytes: number, refused: GuidanceRefusal): boolean {
-  return (
-    bytes > CONNECTION_MAX_FRAME_BYTES || (refused.past !== undefined && bytes >= refused.past)
-  );
+export function overFrame(
+  candidate: { bytes: number; route: FrameRoute },
+  refused: GuidanceRefusal,
+): boolean {
+  return candidate.bytes + (refused.rooms?.[candidate.route] ?? 0) > CONNECTION_MAX_FRAME_BYTES;
 }
 
 /** What another writer already answered of the thread replies these rows carry. */

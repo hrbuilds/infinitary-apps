@@ -473,12 +473,16 @@ export function outstandingGuidance(authorization: MergeAuthorization): number |
 
 /**
  * The newest mark past the declared one that the crewmate can still read:
- * marks are numbered one by one, and a set-aside mark never reaches it.
+ * marks are numbered one by one, and a set-aside mark never reaches it, nor
+ * one its words left when they went back under a new mark.
  */
 function pendingGuidance(authorization: MergeAuthorization): number | undefined {
   const guidance = authorization.guidance;
   if (!guidance) return undefined;
-  const away = new Set((guidance.stranded ?? []).map((entry) => entry.mark));
+  const away = new Set([
+    ...(guidance.stranded ?? []).map((entry) => entry.mark),
+    ...(guidance.vacated ?? []),
+  ]);
   for (let mark = guidance.latest; mark > guidance.declared; mark--)
     if (!away.has(mark)) return mark;
   return undefined;
@@ -578,6 +582,12 @@ export function declareMergeGuidance(
     return {
       read: false,
       text: `Guidance declaration refused: mark ${input.mark} named the captain's guidance under an earlier merge approval; this approval's marks start at ${(guidance.from ?? 0) + 1}.`,
+    };
+  }
+  if (guidance.vacated?.includes(input.mark) && input.mark > guidance.declared) {
+    return {
+      read: false,
+      text: `Guidance declaration refused: the words mark ${input.mark} named now go under a newer mark, which you declare once you have read them.`,
     };
   }
   if (guidance.stranded?.some((entry) => entry.mark === input.mark)) {

@@ -69,9 +69,10 @@ export function framedPlaced(
     callbacks: undefined,
     compaction,
     order: async (channel, args) => {
+      const id = firstId + frames.length;
       const text = JSON.stringify({
         t: "invoke",
-        id: firstId + frames.length,
+        id,
         channel,
         args: invokeArgs(args),
       });
@@ -84,10 +85,11 @@ export function framedPlaced(
         images: order.images?.length ?? 0,
         orderId: order.orderId,
       });
-      if (bytes > CONNECTION_MAX_FRAME_BYTES) throw new OrderTooLongError(bytes);
+      if (bytes > CONNECTION_MAX_FRAME_BYTES)
+        throw new OrderTooLongError(bytes, { channel, id, spelled: channel });
       if (channel === "inf:session:prompt" && refusingPrompts > 0) {
         refusingPrompts -= 1;
-        throw new OrderTooLongError(bytes);
+        throw new OrderTooLongError(bytes, { channel, id, spelled: channel });
       }
       if (channel === "inf:session:prompt") {
         turn += 1;
