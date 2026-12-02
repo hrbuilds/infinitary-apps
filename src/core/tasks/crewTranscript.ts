@@ -696,9 +696,15 @@ function senderOf(event: TaskEvent): CrewSender {
   return event.actor === "captain" ? "captain" : event.actor === "firstmate" ? "firstmate" : "app";
 }
 
-/** The captain's own words in a steer that carries them (`SteerEventData.words`). */
+/**
+ * The captain's own words in a steer that carries them (`SteerEventData.words`): empty for a line
+ * of pictures or files alone, whose steer text is only the host's lead.
+ */
 function captainWords(steer: TaskEvent): string | undefined {
-  return spanWords(steer) || undefined;
+  const span = steer.data?.words as { from?: unknown; to?: unknown } | undefined;
+  if (!span || typeof span.from !== "number" || typeof span.to !== "number") return undefined;
+  if (span.from > span.to || span.to > steer.text.length) return undefined;
+  return steer.text.slice(span.from, span.to).trim();
 }
 
 /** A line placed among the others by its time, after every line at or before it. */

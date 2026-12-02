@@ -33,6 +33,8 @@ export function ReplyPictureChips({
         borderRadius: "var(--radius-s)",
         background: "var(--bg-2)",
         border: "1px solid var(--line-1)",
+        // Beside file chips, at their size: the row's own text size would draw this chip taller.
+        ...(inRow ? { fontSize: "var(--text-xs)" } : {}),
       }}
     >
       <img

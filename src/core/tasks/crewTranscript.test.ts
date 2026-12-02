@@ -731,6 +731,8 @@ describe("the Crewmate tab's transcript", () => {
     const sent = ofKind(transcripts.of(task(), events, false).lines, "sent");
     expect(sent.map(({ from }) => from)).toEqual(["captain", "captain", "captain"]);
     expect(sent.map(({ text }) => text).join("\n")).not.toContain("full text:");
+    // A line of files alone typed no words: the host's lead before them is not the captain's.
+    expect(sent.slice(0, 2).map(({ text }) => text)).toEqual(["", ""]);
     expect(sent[2]?.text).toContain("[redacted api key]");
   });
 
