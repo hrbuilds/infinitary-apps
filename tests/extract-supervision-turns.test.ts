@@ -681,6 +681,8 @@ describe("supervision-turn extractor - R2 framed sessions and decisions", () => 
       decision: null,
       cardId: "card-t-r2-1",
       inboxId: 90,
+      // A steer of a lane row keeps the notes of the inputs that read it, none yet (`recordSteer`).
+      prompts: [],
     });
     const manifest = JSON.parse(readFileSync(join(out, "manifest.json"), "utf8"));
     expect(manifest.supervision_turns).toMatchObject({
