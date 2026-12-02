@@ -74,6 +74,36 @@ function ledBy(rows: readonly InboxRow[]): Set<number> {
   return new Set(rows.flatMap((row) => guidanceOf(row.facts)?.leads ?? []));
 }
 
+/**
+ * `rows` with each one a row there `leads` moved to just after its last such leader, the rest in
+ * their order: the first mate's message never goes ahead of a row it put back, in a delivery or in
+ * any prefix one takes.
+ */
+function afterLeaders(rows: readonly InboxRow[]): InboxRow[] {
+  const leaders = new Map<number, Set<number>>();
+  for (const row of rows) {
+    for (const id of guidanceOf(row.facts)?.leads ?? []) {
+      leaders.set(id, (leaders.get(id) ?? new Set()).add(row.id));
+    }
+  }
+  const out: InboxRow[] = [];
+  const sent = new Set<number>();
+  let waiting: InboxRow[] = [];
+  const ready = (row: InboxRow) => [...(leaders.get(row.id) ?? [])].every((id) => sent.has(id));
+  const send = (row: InboxRow) => {
+    out.push(row);
+    sent.add(row.id);
+    const now = waiting.filter(ready);
+    waiting = waiting.filter((other) => !now.includes(other));
+    for (const next of now) send(next);
+  };
+  for (const row of rows) {
+    if (ready(row)) send(row);
+    else waiting.push(row);
+  }
+  return [...out, ...waiting];
+}
+
 /** Room each picture's fields take around its base64 data in a work order. */
 const PICTURE_FIELDS_BYTES = 64;
 
@@ -126,8 +156,10 @@ export class CrewFacts {
     // crewmate never declares a newer mark first and leaves an older one unread. A row the first
     // mate's message put back leads that message, which waits while the row does not go - set
     // aside again included - and arrives behind it; other rows go their own way. The marked rows
-    // go out in mark order in the places marked rows hold. A due marked row past the pending
-    // selection's limit joins it, or higher marks filling the selection would hold it forever.
+    // go out in mark order in the places marked rows hold, and each message the first mate sent
+    // after the rows it put back (`afterLeaders`), since a newer mark can sort one of those rows
+    // behind it. A due marked row past the pending selection's limit joins it, or higher marks
+    // filling the selection would hold it forever.
     // One delivery takes what one prompt or steer carries - the selection's limit of rows, and
     // for a computer that runs work the pictures and bytes one frame of its link takes - as a
     // prefix of that order, so what is left stays due behind what it follows.
@@ -151,8 +183,10 @@ export class CrewFacts {
       .sort((a, b) => markOf(a) - markOf(b));
     const served = this.served(
       taskId,
-      chosen.map((row) =>
-        guidanceMarkOf(row.facts) === undefined ? row : (inOrder.shift() as InboxRow),
+      afterLeaders(
+        chosen.map((row) =>
+          guidanceMarkOf(row.facts) === undefined ? row : (inOrder.shift() as InboxRow),
+        ),
       ),
     );
     const placed = this.machineOf(taskId) !== LOCAL_MACHINE_ID;

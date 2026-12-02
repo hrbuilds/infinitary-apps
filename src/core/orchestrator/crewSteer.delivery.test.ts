@@ -10,6 +10,7 @@
 import { createHash } from "node:crypto";
 import { crc32, deflateSync } from "node:zlib";
 import { CONNECTION_MAX_FRAME_BYTES, invokeArgs } from "@shared/connection";
+import { SESSION_ORDER_ROOM } from "@shared/work";
 import { describe, expect, it, vi } from "vitest";
 import {
   fakeCrewmate,
@@ -22,8 +23,11 @@ import {
 import { standingApproval } from "../../../tests/helpers/settleHarness";
 import { seedDelivery } from "../../../tests/helpers/taskDelivery";
 import { CLAUDE_CONTROL_PROFILE } from "../claude/claudeQueryCore";
+import { OrderTooLongError } from "../connection/orderFrame";
 import { PlacedSession, type PlacedSessionLink } from "../placed/placedSession";
-import { rowAttachments, withGuidanceMark } from "./wakes";
+import type { InboxRow } from "../storage/inboxStore";
+import { outstandingGuidance } from "./mergeAuthorization";
+import { guidanceMarkOf, laneTurnText, rowAttachments, withGuidanceMark } from "./wakes";
 
 const PIXEL =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HJ3AAAAAC0lEQVR42mNkAAIAAAoAAv/lxKUAAAAASUVORK5CYII=";
@@ -65,12 +69,18 @@ type Frame = { channel: string; bytes: number; text: string; images: number };
 
 /**
  * A placed session over a link that frames each order as the connection does (`Connection.ask`),
- * keeping the frame's size, words and picture count, and refuses one longer than a frame as the
- * connection does. Its first `refuseSteers` steers are refused once framed, as a turn that did not
- * take them; the rest are delivered, and each prompt starts a turn there.
+ * keeping the frame's size, words and picture count, and refuses one longer than a frame. Its first
+ * `refuseSteers` steers are refused once framed, as a turn that did not take them, and its first
+ * `refusePrompts` prompts as the connection refuses an order past its frame; the rest are
+ * delivered, and each prompt starts a turn there.
  */
-function framedPlaced(taskId: string, frames: Frame[], { refuseSteers = 0 } = {}) {
+function framedPlaced(
+  taskId: string,
+  frames: Frame[],
+  { refuseSteers = 0, refusePrompts = 0 } = {},
+) {
   let refusing = refuseSteers;
+  let refusingPrompts = refusePrompts;
   let turn = 0;
   const link: PlacedSessionLink = {
     task: taskId,
@@ -88,6 +98,10 @@ function framedPlaced(taskId: string, frames: Frame[], { refuseSteers = 0 } = {}
       const bytes = Buffer.byteLength(text, "utf8");
       frames.push({ channel, bytes, text: order.text, images: order.images?.length ?? 0 });
       if (bytes > CONNECTION_MAX_FRAME_BYTES) throw new Error("longer than any frame");
+      if (channel === "inf:session:prompt" && refusingPrompts > 0) {
+        refusingPrompts -= 1;
+        throw new OrderTooLongError(bytes);
+      }
       if (channel === "inf:session:prompt") return { turn: ++turn } as never;
       if (refusing > 0) {
         refusing -= 1;
@@ -108,6 +122,19 @@ function framedPlaced(taskId: string, frames: Frame[], { refuseSteers = 0 } = {}
     controlProfile: CLAUDE_CONTROL_PROFILE,
     streaming: false,
   });
+}
+
+/**
+ * Sends the fake crewmate's steers and prompts through `placed`, which also sizes each prompt: a
+ * prompt the link refuses fails the turn as the placed session's would.
+ */
+function through(crewmate: ReturnType<typeof fakeCrewmate>, placed: PlacedSession) {
+  crewmate.steer.mockReset();
+  crewmate.steer.mockImplementation((text, images, order) => placed.steer(text, images, order));
+  const prompt = crewmate.prompt;
+  crewmate.prompt = (text, images, order) =>
+    Promise.race([placed.prompt(text, images, order), prompt(text, images, order)]);
+  crewmate.promptOverflow = (text, images, order) => placed.promptOverflow(text, images, order);
 }
 
 fakeCrewTimersEachTest();
@@ -228,14 +255,7 @@ describe("one delivery from a crewmate's lane", () => {
     expect(unsplit).toBeGreaterThan(CONNECTION_MAX_FRAME_BYTES);
 
     const frames: Frame[] = [];
-    const placed = framedPlaced(h.taskId, frames, { refuseSteers: 1 });
-    h.crewmate.steer.mockReset();
-    h.crewmate.steer.mockImplementation((text, images, order) => placed.steer(text, images, order));
-    const prompt = h.crewmate.prompt;
-    h.crewmate.prompt = (text, images, order) => {
-      void placed.prompt(text, images, order).catch(() => undefined);
-      return prompt(text, images, order);
-    };
+    through(h.crewmate, framedPlaced(h.taskId, frames, { refuseSteers: 1 }));
 
     // The sweep's steer, refused there, carries the lines that fit and leaves the rest due.
     await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now() + 3_600_000);
@@ -260,6 +280,114 @@ describe("one delivery from a crewmate's lane", () => {
     for (const shot of shots)
       expect(prompted.filter((text) => text.includes(`Shot ${shot}.`))).toHaveLength(1);
     expect((frames[1]?.images ?? 0) + (frames[2]?.images ?? 0)).toBe(11);
+  });
+
+  // A prompt also carries the turn's context after the rows chosen for it: here a first mate's
+  // question of about 9,000 characters, still pending, listed beside them. Ten photograph-sized
+  // pictures and a long line fit one frame on the lane's words and pictures alone, and pass it with
+  // that list and the invoke envelope; the long line waits for the next prompt.
+  it("sends a computer that runs work no prompt longer than one frame once the turn's context is added", async () => {
+    const h = await running({ folders: () => undefined, takesResponses: () => true });
+    h.tasks.placement.setDevice(h.taskId, MINI);
+    const frames: Frame[] = [];
+    const placed = framedPlaced(h.taskId, frames);
+    through(h.crewmate, placed);
+    const question = Array.from(
+      { length: 105 },
+      (_, at) => `${at + 1}. Did the meter count press ${at + 1}, and which reading showed it?`,
+    ).join("\n");
+    await h.supervisor.steer.steerCrewmate(h.taskId, question, "firstmate", {
+      response: { mode: "expected" },
+    });
+    await tick();
+    const [told, , order] = h.crewmate.steer.mock.calls[0] ?? [];
+    h.crewmate.emit({
+      type: "input_read",
+      textSha256: sha256(String(told)),
+      entry: "id:u1",
+      order,
+    });
+    await tick();
+
+    h.crewmate.steer.mockRejectedValue(new Error("The turn did not take the steer."));
+    const shots = Array.from({ length: 10 }, (_, at) => at + 1);
+    for (const shot of shots)
+      await h.supervisor.steer.steerFromCrewmateTab(h.taskId, `Shot ${shot}.`, {
+        images: [
+          { mimeType: "image/png" as const, data: noisePng(shot), name: `shot-${shot}.png` },
+        ],
+      });
+    const shotOf = (row: InboxRow) => /Shot (\d+)\./.exec(laneTurnText([row]))?.[1];
+    const lane = () => h.inbox.allFor(h.taskId).filter((row) => shotOf(row) !== undefined);
+    await vi.waitFor(() => expect(lane()).toHaveLength(10));
+    // The long line takes the frame's room the pictures leave, less the room an order keeps
+    // beside its rows and 2 KiB for its own heading.
+    const used = lane().reduce(
+      (sum, row) =>
+        sum +
+        Buffer.byteLength(JSON.stringify(laneTurnText([row]))) +
+        4 +
+        rowAttachments([row]).reduce((all, ref) => all + Math.ceil(ref.bytes / 3) * 4 + 64, 0),
+      0,
+    );
+    const words = CONNECTION_MAX_FRAME_BYTES - SESSION_ORDER_ROOM - used - 2048;
+    await h.supervisor.steer.steerFromCrewmateTab(h.taskId, `Shot 11. ${"a".repeat(words)}`);
+    await vi.waitFor(() => expect(lane()).toHaveLength(11));
+
+    h.crewmate.finishPrompt();
+    await tick();
+    vi.setSystemTime(Date.now() + 3_600_000);
+    const chosen = h.supervisor.facts.deliverableRows(h.taskId, Date.now());
+    expect(chosen.map(shotOf)).toEqual([...shots, 11].map(String));
+    const pictures = h.supervisor.facts.rowPictures(h.taskId, chosen).images;
+    expect(placed.promptOverflow(laneTurnText(chosen), pictures)).toBeLessThanOrEqual(0);
+
+    const before = frames.length;
+    await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now());
+    await vi.waitFor(() => expect(frames).toHaveLength(before + 1));
+    const first = frames[before];
+    expect(first?.channel).toBe("inf:session:prompt");
+    expect(first?.text).toContain("1. Did the meter count press 1,");
+    expect(first?.text).toContain("Shot 10.");
+    expect(first?.text).not.toContain("Shot 11.");
+    h.crewmate.finishPrompt();
+    await vi.waitFor(() => expect(frames).toHaveLength(before + 2));
+    const prompted = frames.slice(before);
+    for (const frame of prompted) {
+      expect(frame.channel).toBe("inf:session:prompt");
+      expect(frame.bytes).toBeLessThanOrEqual(CONNECTION_MAX_FRAME_BYTES);
+    }
+    for (const shot of [...shots, 11])
+      expect(prompted.filter((frame) => frame.text.includes(`Shot ${shot}.`))).toHaveLength(1);
+    expect(prompted.reduce((sum, frame) => sum + frame.images, 0)).toBe(10);
+    expect(h.tasks.get(h.taskId)?.status).toBe("active");
+  });
+
+  // The connection refuses an order longer than one frame before sending it. No model took that
+  // prompt: the task stays open, and its line arrives on a later prompt.
+  it("keeps a task open when its computer's link refuses a prompt as longer than one frame", async () => {
+    const h = await running({ folders: () => undefined });
+    h.tasks.placement.setDevice(h.taskId, MINI);
+    h.crewmate.finishPrompt();
+    await tick();
+    const frames: Frame[] = [];
+    through(h.crewmate, framedPlaced(h.taskId, frames, { refusePrompts: 1 }));
+
+    await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "Count the second screen too.", {
+      images: [{ mimeType: "image/png" as const, data: PIXEL, name: "screen.png" }],
+    });
+    await vi.waitFor(() => expect(frames).toHaveLength(1));
+    await tick();
+    expect(frames[0]?.text).toContain("Count the second screen too.");
+    expect(h.tasks.get(h.taskId)?.status).toBe("active");
+
+    vi.setSystemTime(Date.now() + 3_600_000);
+    await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now());
+    await vi.waitFor(() => expect(frames).toHaveLength(2));
+    expect(frames[1]?.channel).toBe("inf:session:prompt");
+    expect(frames[1]?.text).toContain("Count the second screen too.");
+    expect(frames[1]?.images).toBe(1);
+    expect(h.tasks.get(h.taskId)?.status).toBe("active");
   });
 
   // Five set-aside lines of four pictures each go back as more than one steer to a computer that
@@ -319,6 +447,8 @@ describe("one delivery from a crewmate's lane", () => {
     h.crewmate.finishPrompt();
     await vi.waitFor(() => expect(h.crewmate.promptCalls).toHaveLength(handed + 2));
     const last = String(h.crewmate.promptCalls.at(-1));
+    expect(last).toContain("Line 5.");
+    expect(last).toContain("How is it going?");
     expect(last.indexOf("Line 5.")).toBeLessThan(last.indexOf("How is it going?"));
   });
 
@@ -377,23 +507,51 @@ describe("one delivery from a crewmate's lane", () => {
     expect(unrelated).not.toContain("Line 1.");
     expect(unrelated).not.toContain("How is it going?");
 
-    // The first mate's next message puts the lines back. Lines 1 to 4 go first; then line 5, and
-    // both messages after it in turn.
+    // A newer captain line, marked, waits out a refused steer while the message is held, and falls
+    // due beside the lines the next message puts back under marks above its own.
+    h.crewmate.steer.mockClear();
+    await h.supervisor.steer.steerFromCrewmateTab(h.taskId, "Newer line.");
+    await vi.waitFor(() => expect(h.crewmate.steer).toHaveBeenCalledTimes(1));
+    expect(String(h.crewmate.steer.mock.calls[0]?.[0])).not.toContain("How is it going?");
+    const newer = h.inbox.allFor(h.taskId).at(-1);
+    const newerMark = guidanceMarkOf(newer?.facts);
+    if (!newer || newerMark === undefined) throw new Error("no marked captain line on the lane");
     h.crewmate.finishPrompt();
     await tick();
+    vi.setSystemTime(Date.now() + 3_600_000);
+    const due = h.supervisor.facts.deliverableRows(h.taskId, Date.now()).map((row) => row.id);
+    expect(due).toContain(newer.id);
+    expect(due).not.toContain(message.id);
+
+    // The first mate's next message puts the lines back. The newer line and lines 1 to 4 go
+    // first; then line 5, and both messages after it in turn. The first message's request is
+    // listed only once line 5 has gone, and the guidance holds the kept merge throughout.
     await h.supervisor.steer.steerCrewmate(h.taskId, "Any news?", "firstmate");
     await vi.waitFor(() => expect(h.crewmate.promptCalls).toHaveLength(handed + 2));
+    for (const id of lines)
+      expect(guidanceMarkOf(h.inbox.get(id)?.facts)).toBeGreaterThan(newerMark);
     const first = String(h.crewmate.promptCalls.at(-1));
+    expect(first).toContain("Newer line.");
     expect(first).toContain("Line 4.");
+    expect(first.indexOf("Newer line.")).toBeLessThan(first.indexOf("Line 1."));
     expect(first).not.toContain("Line 5.");
     expect(first).not.toContain("How is it going?");
     expect(first).not.toContain("Any news?");
+    const authorization = () => {
+      const kept = h.tasks.get(h.taskId)?.delivery?.mergeAuthorization;
+      if (!kept) throw new Error("the kept merge approval ended");
+      return kept;
+    };
+    expect(authorization().status).toBe("standing");
+    expect(outstandingGuidance(authorization())).toBeDefined();
     h.crewmate.finishPrompt();
     await vi.waitFor(() => expect(h.crewmate.promptCalls).toHaveLength(handed + 3));
     const last = String(h.crewmate.promptCalls.at(-1));
     const places = ["Line 5.", "How is it going?", "Any news?"].map((words) => last.indexOf(words));
     expect(places.every((place) => place >= 0)).toBe(true);
     expect(places).toEqual([...places].sort((a, b) => a - b));
+    expect(authorization().status).toBe("standing");
+    expect(outstandingGuidance(authorization())).toBeDefined();
   });
 });
 

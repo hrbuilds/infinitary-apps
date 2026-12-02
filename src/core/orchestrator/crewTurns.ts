@@ -17,6 +17,7 @@ import {
 import { PROVIDER_CATALOG } from "@shared/providers";
 import type { HandoverFile } from "@shared/work";
 import { ComputerBehindError } from "../connection/contractChanges";
+import { OrderTooLongError } from "../connection/orderFrame";
 import { renderDirections } from "../knowledge/directions";
 import { capWithOverflow } from "../overflow";
 import { crewmateHandoverDir } from "../paths";
@@ -35,6 +36,7 @@ import type { CrewCore } from "./crewCore";
 import { handedDirections, servesDirections } from "./crewDirections";
 import { isStandingNotice } from "./crewFacts";
 import { type MoveAsk, SUPERVISOR_STEER, type TaskRuntime } from "./crewRuntime";
+import { isSignInFailure, signInProvider } from "./crewSignIn";
 import type { PersonalLiveDelegate } from "./crewSupervisorOptions";
 import { isSignInFailure, signInProvider } from "./crewTurnSignIn";
 import { updatePauseLine } from "./crewUpdates";
@@ -251,27 +253,38 @@ export class CrewTurns {
     text: string,
     inboxIds: number[] = [],
     images?: TurnImage[],
-    options: { announce?: boolean } = {},
+    options: { announce?: boolean; rows?: readonly InboxRow[]; lead?: string } = {},
   ): Promise<void> {
     // A new conversation hears why first, on this turn, even when the row
     // was queued after the message it rides.
     const leading = this.core.sessions.claimConversationRestart(task.id, inboxIds);
-    const ids = [...leading.map((row) => row.id), ...inboxIds];
+    let laneIds = inboxIds;
+    let ids = [...leading.map((row) => row.id), ...laneIds];
     this.beginTurn(task, ids);
-    // The rows it delivers name the turn, so a conversation on another
-    // computer starts it once however often it is asked.
-    const order = laneOrder(ids);
     // A report the last turn made before it stopped short is named once,
     // after a renewed conversation's reason, so the crewmate checks and
     // reports again instead of redoing the work.
     const kept = this.keptReportToTell(task);
-    let served = [leading.length > 0 ? laneTurnText(leading) : undefined, kept, text]
-      .filter((part) => part !== undefined)
-      .join("\n\n");
-    const lane = served.length;
-    // A captain question someone else answered while this steer waited is
-    // told now, so its answerer does not answer it twice ("Shared cards").
-    for (const answered of this.answeredWhileQueued(inboxIds)) served += `\n\n${answered}`;
+    let laneText = text;
+    let laneImages = images;
+    const compose = (directions?: string, assignment?: string) => {
+      let served = [leading.length > 0 ? laneTurnText(leading) : undefined, kept, laneText]
+        .filter((part) => part !== undefined)
+        .join("\n\n");
+      const lane = served.length;
+      // A captain question someone else answered while this steer waited is
+      // told now, so its answerer does not answer it twice ("Shared cards").
+      for (const answered of this.answeredWhileQueued(laneIds)) served += `\n\n${answered}`;
+      if (directions) served += `\n\n${directions}`;
+      // A request already in this prompt's guidance is served there once.
+      // Only other pending requests need the recovery-context snapshot.
+      const pendingResponses = this.core.facts.pendingRequestsBeside(task.id, ids);
+      if (pendingResponses.length)
+        served += `${PENDING_RESPONSES_OPENING}${task.key || task.id} after context loss):\n${capWithOverflow(pendingResponses.map((request) => `${request.id}: ${request.body}`).join("\n\n"), "pending-responses")}${PENDING_RESPONSES_END}`;
+      if (assignment)
+        served += `\n\nCurrent review assignment (supersedes earlier heads):\n${assignment}`;
+      return { served, lane };
+    };
     try {
       // The one place a crewmate is told its project's directions: the
       // brief holds none, so a first turn carries them once, and a brief
@@ -279,15 +292,30 @@ export class CrewTurns {
       // turn carries them only when its conversation does not hold the
       // current set (`crewDirections.ts`).
       const directions = this.directionsFor(task);
-      if (directions) served += `\n\n${directions}`;
-      // A request already in this prompt's guidance is served there once.
-      // Only other pending requests need the recovery-context snapshot.
-      const pendingResponses = this.core.facts.pendingRequestsBeside(task.id, ids);
-      if (pendingResponses.length)
-        served += `${PENDING_RESPONSES_OPENING}${task.key || task.id} after context loss):\n${capWithOverflow(pendingResponses.map((request) => `${request.id}: ${request.body}`).join("\n\n"), "pending-responses")}${PENDING_RESPONSES_END}`;
       const assignment = await this.core.refreshReview(task);
-      if (assignment)
-        served += `\n\nCurrent review assignment (supersedes earlier heads):\n${assignment}`;
+      let { served, lane } = compose(directions, assignment);
+      // The rows it delivers name the turn, so a conversation on another
+      // computer starts it once however often it is asked.
+      let order = laneOrder(ids);
+      // A computer that runs work takes one frame of its link per order, this turn's context
+      // included: the lane's last rows that would pass it leave the prompt, unspent, and go in the
+      // next one. The first row always goes; a prompt still too long is refused there and retried.
+      const rows = options.rows ? [...options.rows] : [];
+      while (
+        rows.length > 1 &&
+        (task.session?.promptOverflow?.(served, laneImages, order) ?? 0) > 0
+      ) {
+        const left = rows.pop() as InboxRow;
+        this.core.options.inbox.reparkUndelivered([left.id]);
+        task.turn.leave([left.id]);
+        laneIds = laneIds.filter((id) => id !== left.id);
+        ids = ids.filter((id) => id !== left.id);
+        const lines = laneTurnText(rows);
+        laneText = options.lead ? `${options.lead}\n\n${lines}` : lines;
+        laneImages = this.core.facts.rowPictures(task.id, rows).images;
+        ({ served, lane } = compose(directions, assignment));
+        order = laneOrder(ids);
+      }
       // This computer is being updated: the turn never reaches its model,
       // and its rows go again once the update is over (`saveForUpdate`).
       if (this.core.updates.heldForUpdate(task.id)) {
@@ -300,7 +328,7 @@ export class CrewTurns {
         task.directions = handedDirections(conversation, directions, served);
       this.noteKeptGuidance(task.id, ids, options.announce === true);
       this.core.steer.handPrompt(task, ids, served, served.length - lane, order);
-      if (images?.length) await task.session?.prompt(served, images, order);
+      if (laneImages?.length) await task.session?.prompt(served, laneImages, order);
       else if (order) await task.session?.prompt(served, undefined, order);
       else await task.session?.prompt(served);
       if (this.core.disposed()) return;
@@ -333,6 +361,11 @@ export class CrewTurns {
         // its model never took sends its words again.
         if (caught instanceof StoppedBeforeStartError)
           task.turn.hold({ ...task.turn.pause, unstarted: true });
+        task.lastTurnError ??= message;
+        this.turnComplete(task);
+      } else if (caught instanceof OrderTooLongError) {
+        // Its computer's link refused the prompt as longer than one frame before it was sent: no
+        // model took it, and its rows go back on the provider retry ladder, the task open.
         task.lastTurnError ??= message;
         this.turnComplete(task);
       } else if (isSignInFailure(task.session?.controlProfile, message)) {
@@ -1532,13 +1565,12 @@ export class CrewTurns {
     }
     const ids = this.deliverRows(task.id, rows);
     const text = laneTurnText(rows);
-    void this.runTurn(
-      task,
-      backlog ? `${BACKLOG_STEER_LINE}\n\n${text}` : text,
-      ids,
-      pictures.images,
-      { announce },
-    );
+    const lead = backlog ? BACKLOG_STEER_LINE : undefined;
+    void this.runTurn(task, lead ? `${lead}\n\n${text}` : text, ids, pictures.images, {
+      announce,
+      rows,
+      ...(lead ? { lead } : {}),
+    });
   }
 
   /**

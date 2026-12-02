@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
+import { CONNECTION_MAX_FRAME_BYTES } from "@shared/connection";
 import { HERE } from "@shared/deviceNames";
 import { CLAUDE_PROVIDER_ID } from "@shared/providers";
 import type { Reasoning } from "@shared/reasoning";
@@ -12,6 +13,7 @@ import type {
 } from "@shared/work";
 import { claudeModelName } from "../claude/claudeModels";
 import { DeviceOutOfReachError } from "../connection/connection";
+import { orderFrameBytes } from "../connection/orderFrame";
 import { crewmateResume } from "../orchestrator/crewSession";
 import type { ServedInstructions, ServedState } from "../orchestrator/seat";
 import {
@@ -80,6 +82,12 @@ type Waiting = {
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
 };
+
+/**
+ * Room for what the home adds to a prompt on its way to the computer (its summary rule) and an
+ * older computer's longer spelling of the channel.
+ */
+const ORDER_ADDED_BYTES = 4 * 1024;
 
 const ENDED_TEXT = `This conversation was let go on ${HERE.this}.`;
 
@@ -212,9 +220,7 @@ export class PlacedSession implements ModelSession {
         reject,
       };
       this.prompts.set(orderId, asked);
-      this.send("inf:session:prompt", [
-        { orderId, task: this.link.task, text, ...(images?.length ? { images } : {}) },
-      ]).then(
+      this.send("inf:session:prompt", this.promptArgs(orderId, text, images)).then(
         ({ turn }) => {
           if (this.prompts.get(orderId) !== asked) return;
           asked.turn = turn;
@@ -234,6 +240,17 @@ export class PlacedSession implements ModelSession {
         },
       );
     });
+  }
+
+  promptOverflow(text: string, images?: SessionImage[], order?: string): number {
+    const args = this.promptArgs(order ?? `prompt:${randomUUID()}`, text, images);
+    return (
+      orderFrameBytes("inf:session:prompt", args) + ORDER_ADDED_BYTES - CONNECTION_MAX_FRAME_BYTES
+    );
+  }
+
+  private promptArgs(orderId: string, text: string, images?: SessionImage[]) {
+    return [{ orderId, task: this.link.task, text, ...(images?.length ? { images } : {}) }];
   }
 
   async steer(text: string, images?: SessionImage[], order?: string): Promise<void> {

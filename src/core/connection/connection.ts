@@ -108,6 +108,7 @@ import {
   replayOf,
 } from "./journal";
 import { type OpenLocalDoor, openLocalDoor } from "./localDoor";
+import { OrderTooLongError } from "./orderFrame";
 
 /** A phone says how long its catch-up took (`catch-up-shown.md`). */
 const CATCH_UP_SHOWN_CHANGE = contractChange(CATCH_UP_SHOWN);
@@ -1629,12 +1630,7 @@ export function startConnection(options: ConnectionOptions): HomeConnection {
       // The computer cuts the link on a longer frame, losing every order on it; this one alone is
       // refused, and its sender keeps what it carried.
       const bytes = Buffer.byteLength(text, "utf8");
-      if (bytes > CONNECTION_MAX_FRAME_BYTES)
-        return Promise.reject(
-          new Error(
-            `An order of ${bytes} bytes is longer than any frame the connection takes; it was not sent.`,
-          ),
-        );
+      if (bytes > CONNECTION_MAX_FRAME_BYTES) return Promise.reject(new OrderTooLongError(bytes));
       return new Promise((resolve, reject) => {
         client.asked.set(id, { resolve, reject });
         // An order waits its turn for room rather than piling up behind the

@@ -387,14 +387,11 @@ export type ModelSession = {
    * however often it is asked (src/core/placed/); a session here ignores it.
    */
   prompt(text: string, images?: SessionImage[], order?: string): Promise<void>;
-  /** Cancellation can finish before the prompt promise settles. */
-  hasUnreadPrompt?(): boolean;
-  /** A crewmate prompt that may join a client-started turn; returns unread when it did not read the prompt. */
-  promptOrJoin?(
-    text: string,
-    images?: SessionImage[],
-    order?: string,
-  ): Promise<undefined | "unread">;
+  /**
+   * How many bytes past what one order to its computer carries this `prompt` would be, zero or
+   * less when it fits; absent on a session here, where nothing bounds a prompt's size.
+   */
+  promptOverflow?(text: string, images?: SessionImage[], order?: string): number;
   /** Into the running turn at its next step; a one-shot rejects. `order` as for `prompt`. */
   steer(text: string, images?: SessionImage[], order?: string): Promise<void>;
   /**

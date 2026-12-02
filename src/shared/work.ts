@@ -172,11 +172,12 @@ export const SESSION_IMAGES_MAX = 16;
 
 /**
  * Room one prompt or steer's frame on the work link keeps beside the lane rows chosen for it: the
- * invoke envelope, the order's own fields, and the context a turn's prompt adds after its rows are
- * chosen. The rows' words and base64 pictures go up to the connection's frame
- * (`CONNECTION_MAX_FRAME_BYTES`) less this; the rest go in the next prompt or steer.
+ * invoke envelope, the order's own fields and a steer's opening line. The rows' words and base64
+ * pictures go up to the connection's frame (`CONNECTION_MAX_FRAME_BYTES`) less this; the rest go in
+ * the next prompt or steer. A prompt's own context is measured as it is sent, not reserved here
+ * (`ModelSession.promptOverflow`).
  */
-export const SESSION_ORDER_ROOM = 2 * 1024 * 1024;
+export const SESSION_ORDER_ROOM = 8 * 1024;
 
 const sessionImageSchema = z.object({
   mimeType: z.string().min(1).max(64),
