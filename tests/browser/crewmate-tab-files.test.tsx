@@ -1,4 +1,6 @@
 import type { ChosenFile } from "@shared/attachments";
+import { TURN_IMAGES_MAX } from "@shared/cards";
+import { COMPOSER_NOTICE_WORDS } from "@shared/composer";
 import { CREWMATE_WORDS } from "@shared/crewTranscript";
 import * as m from "@shared/i18n/messages.generated";
 import { expect, test } from "vitest";
@@ -166,8 +168,10 @@ test("pictures and files given to the Crewmate tab's box every way leave as a li
   await expect.poll(pictures).toBe(0);
   await expect.element(field).toHaveValue("");
 
-  // Beside two pictures marked with Point at on the task's page, the box takes a whole set where
-  // the first mate lives, as a card's reply does (docs/composer.md, "Paste and limits").
+  // Beside two pictures marked with Point at on the task's page, the box takes the pictures one
+  // message carries, as a card's reply does (docs/composer.md, "Paste and limits"): on a view of a
+  // home that takes no whole set, the marks leave room for two; where the first mate lives, the box
+  // takes a whole set.
   const { pageQueue, rememberMarked } = await import("../../src/renderer/src/cards/markedPictures");
   const queue = pageQueue(TASK_ID);
   const marks: CardNote[] = [1, 2].map((start) => ({
@@ -188,12 +192,33 @@ test("pictures and files given to the Crewmate tab's box every way leave as a li
       height: 200,
     });
   useShellStore.setState((s) => ({ replyNotes: { ...s.replyNotes, [queue]: marks } }));
-  chosen = Array.from({ length: 3 }, (_, index) => ({
+  const step = (index: number) => ({
     kind: "image" as const,
     name: `step-${index + 1}.png`,
     mimeType: "image/png" as const,
     data: png,
-  }));
+  });
+  const here = useShellStore.getState().thisMac;
+  useShellStore.setState({
+    thisMac: {
+      role: "view",
+      // i18n-exempt: a test's stand-in computer name, never drawn for a person
+      name: "Studio",
+      address: "studio.local",
+      joinedAt: 1_000,
+      contact: "in-reach",
+      readOnly: null,
+      heardAt: 2_000,
+      caughtUp: 0,
+    },
+  });
+  chosen = [0, 1, 2].map(step);
+  await userEvent.click(addFiles);
+  await expect.poll(pictures).toBe(TURN_IMAGES_MAX - marks.length);
+  await expect.element(page.getByText(COMPOSER_NOTICE_WORDS["pictures-max"])).toBeVisible();
+
+  useShellStore.setState({ thisMac: here });
+  chosen = [2].map(step);
   await userEvent.click(addFiles);
   await expect.poll(pictures).toBe(3);
   expect(document.querySelector('[data-composer-notice="pictures-budget"]')).toBeNull();
