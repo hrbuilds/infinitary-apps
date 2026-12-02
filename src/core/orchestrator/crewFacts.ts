@@ -1,5 +1,6 @@
 import type { TurnImage } from "@shared/cards";
 import { isRepairAssessment } from "@shared/checkRepair";
+import type { ResponseRequest } from "@shared/crewResponses";
 import { HERE } from "@shared/deviceNames";
 import type { CrewCounts } from "@shared/events";
 import { forgePlace } from "@shared/forge";
@@ -151,6 +152,19 @@ export class CrewFacts {
       );
     });
     return fits < 0 ? served : served.slice(0, fits);
+  }
+
+  /**
+   * The task's pending answer requests a prompt carrying rows `ids` lists beside them: none of
+   * those rows' own, served in the prompt itself, and none whose row waits behind guidance the
+   * conversation has not taken (`markedBehind`), which reaches the crewmate after it, on the lane.
+   */
+  pendingRequestsBeside(taskId: string, ids: readonly number[]): ResponseRequest[] {
+    return this.core.options.inbox
+      .pendingResponses(taskId)
+      .filter(
+        (request) => !ids.includes(request.inboxId) && !this.markedBehind(taskId, request.inboxId),
+      );
   }
 
   /**

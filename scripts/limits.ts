@@ -830,6 +830,10 @@ export const LIMITS: Record<string, Record<string, LimitEntry>> = {
     SESSION_COPY_FROM_MAX: physical(
       "past it the home names staged skills only for sessions that computer still holds",
     ),
+    // What a computer that runs work takes in one prompt or steer: its schema's count, and its
+    // connection's 64 MiB frame less room for the words.
+    SESSION_IMAGES_MAX: physical("batched: the rest go in the next prompt or steer"),
+    SESSION_IMAGES_ENCODED_MAX: physical("batched: the rest go in the next prompt or steer"),
   },
   "src/shared/workCopies.ts": {
     RENAMED_FROM_LIMIT: physical(
@@ -896,6 +900,8 @@ export const BASELINE: Record<string, Record<string, string>> = {
   },
   "src/core/storage/inboxStore.ts": {
     INBOX_ATTEMPT_MAX: "set aside; the first mate is told, with the guidance, to act on it",
+    // The selection's size `pending` always had inline, named so one delivery can stop at it.
+    INBOX_PENDING_LIMIT: "batched: the rest stay due and go in the next delivery",
   },
   "src/core/storage/scheduleStore.ts": {
     MIN_INTERVAL_MINUTES: "refused in words naming 15 minutes; choose a longer interval",

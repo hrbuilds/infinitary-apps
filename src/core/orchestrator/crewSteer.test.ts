@@ -1133,7 +1133,9 @@ describe("a crewmate's steer, as CrewSteer delivers it", () => {
     h.crewmate.steer.mockRejectedValue(new Error("The turn did not take the steer."));
     for (let shot = 1; shot <= 7; shot += 1)
       await h.supervisor.steer.steerFromCrewmateTab(h.taskId, `Shot ${shot}.`, {
-        images: [{ mimeType: "image/png" as const, data: noisePng(shot), name: `shot-${shot}.png` }],
+        images: [
+          { mimeType: "image/png" as const, data: noisePng(shot), name: `shot-${shot}.png` },
+        ],
       });
     await vi.waitFor(() => expect(steers(h, h.taskId)).toHaveLength(7));
     h.crewmate.steer.mockReset();

@@ -281,16 +281,8 @@ export class CrewTurns {
       const directions = this.directionsFor(task);
       if (directions) served += `\n\n${directions}`;
       // A request already in this prompt's guidance is served there once.
-      // Only other pending requests need the recovery-context snapshot; one
-      // whose row waits behind guidance not yet read comes after it, on the lane.
-      const servedInboxIds = new Set(ids);
-      const pendingResponses = this.core.options.inbox
-        .pendingResponses(task.id)
-        .filter(
-          (request) =>
-            !servedInboxIds.has(request.inboxId) &&
-            !this.core.facts.markedBehind(task.id, request.inboxId),
-        );
+      // Only other pending requests need the recovery-context snapshot.
+      const pendingResponses = this.core.facts.pendingRequestsBeside(task.id, ids);
       if (pendingResponses.length)
         served += `${PENDING_RESPONSES_OPENING}${task.key || task.id} after context loss):\n${capWithOverflow(pendingResponses.map((request) => `${request.id}: ${request.body}`).join("\n\n"), "pending-responses")}${PENDING_RESPONSES_END}`;
       const assignment = await this.core.refreshReview(task);
