@@ -1258,8 +1258,14 @@ export class SessionHost {
       this.ended(held, turn, "failed", new StoppedBeforeStartError().message, true);
       return { turn };
     }
-    held.turnOver = session.prompt(text, images, orderId).then(
-      () => this.ended(held, turn, "done"),
+    const join = listsChange(this.options.homeChanges?.(), JOINED_CREW_PROMPT);
+    const prompting =
+      join && session.promptOrJoin
+        ? session.promptOrJoin(text, images, orderId)
+        : session.prompt(text, images, orderId);
+    held.turnOver = prompting.then(
+      (read) =>
+        this.ended(held, turn, "done", undefined, undefined, read === "unread" || undefined),
       (error: unknown) =>
         this.ended(
           held,

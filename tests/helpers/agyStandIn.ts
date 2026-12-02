@@ -459,11 +459,13 @@ async function runTurn(id: number | string, sessionId: string, steps: AgyStep[])
   }
   cancelledNow = false;
   running = undefined;
-  send({ id: turn.id, result: { stopReason, ...(usage ? { usage } : {}) } });
+  send({
+    id: turn.id,
+    result: { ...(stopReason ? { stopReason } : {}), ...(usage ? { usage } : {}) },
+  });
   for (const late of turn.refuseLate) {
     send({ id: late, error: { code: -32603, message: "Prompt refused" } });
   }
-  send({ id, result: { ...(stopReason ? { stopReason } : {}), ...(usage ? { usage } : {}) } });
 }
 
 /** A cancel arrived while a turn waited for a steer: the turn ends cancelled. */

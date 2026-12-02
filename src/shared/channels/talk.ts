@@ -172,7 +172,7 @@ export const talkChannels = {
       z
         .object({
           notes: cardNotesSchema.optional(),
-          images: z.array(turnImageSchema).max(TURN_IMAGES_MAX).optional(),
+          images: messagePicturesSchema.optional(),
           files: pastedFilesSchema.optional(),
         })
         .optional(),

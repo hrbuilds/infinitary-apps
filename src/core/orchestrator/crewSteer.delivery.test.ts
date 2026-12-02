@@ -1,17 +1,13 @@
 /**
  * How much one delivery from a task's lane carries (`CrewFacts.deliverableRows`; docs/inbox.md):
- * the lane's selection limit, and for a computer that runs work the count of pictures and the
- * frame of its link one prompt or steer takes, with the rest in the next; and the first mate's
+ * the lane's selection limit and the pictures one model request takes, with the rest in the next;
+ * a prompt its computer's link refuses as longer than one frame; and the first mate's
  * message that put set-aside rows back, which waits behind every one of them through such a
  * split, a refused steer and a second set-aside. A row its link refused for good is in
  * `crewSteer.frameRefusal.test.ts`. Each drives a public door of `CrewSteer` and
  * `CrewWatch` and reads the session's orders, the lane and the record.
  */
 
-import { crc32, deflateSync } from "node:zlib";
-import { CARD_REPLY_MAX_CHARS, TURN_IMAGE_MAX_BYTES } from "@shared/cards";
-import { CONNECTION_MAX_FRAME_BYTES } from "@shared/connection";
-import { SESSION_ORDER_ROOM } from "@shared/work";
 import { describe, expect, it, vi } from "vitest";
 import {
   fakeCrewmate,
@@ -37,55 +33,10 @@ import { CLAUDE_CONTROL_PROFILE } from "../claude/claudeQueryCore";
 import type { InboxRow } from "../storage/inboxStore";
 import { entryNote } from "../tasks/crewTranscript";
 import { declareMergeGuidance, outstandingGuidance } from "./mergeAuthorization";
-import { guidanceMarkOf, laneTurnText, rowAttachments, withGuidanceMark } from "./wakes";
+import { guidanceMarkOf, laneTurnText, withGuidanceMark } from "./wakes";
 
 const PIXEL =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HJ3AAAAAC0lEQVR42mNkAAIAAAoAAv/lxKUAAAAASUVORK5CYII=";
-
-/**
- * A PNG of seeded noise, base64, which no compression shrinks: at 1260 by 1260 a photograph of
- * about 4.8 MB, near the 5 MiB a message's picture may be.
- */
-function noisePng(seed: number, width = 1260, height = width): string {
-  const raw = Buffer.alloc((width * 3 + 1) * height);
-  let state = seed >>> 0 || 1;
-  for (let at = 0; at < raw.length; at += 1) {
-    state = (Math.imul(state, 1_103_515_245) + 12_345) >>> 0;
-    raw[at] = at % (width * 3 + 1) === 0 ? 0 : state >>> 24;
-  }
-  const chunk = (type: string, data: Buffer) => {
-    const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
-    const length = Buffer.alloc(4);
-    length.writeUInt32BE(data.length);
-    const crc = Buffer.alloc(4);
-    crc.writeUInt32BE(crc32(body));
-    return Buffer.concat([length, body, crc]);
-  };
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(width, 0);
-  header.writeUInt32BE(height, 4);
-  header.set([8, 2, 0, 0, 0], 8);
-  return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk("IHDR", header),
-    chunk("IDAT", deflateSync(raw, { level: 0 })),
-    chunk("IEND", Buffer.alloc(0)),
-  ]).toString("base64");
-}
-
-/**
- * A Crewmate tab line, as its box takes one, that takes `room` bytes of one order besides the
- * `template` bytes a one-picture line of its own already spends: one picture of noise, and the
- * few words its picture leaves room for.
- */
-function fillerLine(room: number, template: number, seed: number) {
-  const width = 300;
-  const rowBytes = width * 3 + 1;
-  const height = Math.floor(((room - template - 4096) * 3) / 4 / rowBytes);
-  const data = noisePng(seed, width, height);
-  const words = room - template - (data.length + 64) - 1;
-  return { data, words };
-}
 
 fakeCrewTimersEachTest();
 
@@ -130,190 +81,6 @@ describe("one delivery from a crewmate's lane", () => {
     expect(String(h.crewmate.steer.mock.calls[1]?.[0])).toContain("Line 51.");
   });
 
-  // A computer that runs work takes 16 pictures in one steer: lines past that wait for the next.
-  it("steers no more pictures at once than a computer that runs work takes, and the rest after", async () => {
-    const h = await running();
-    h.tasks.placement.setDevice(h.taskId, MINI);
-    h.crewmate.steer.mockRejectedValue(new Error("The turn did not take the steer."));
-    for (let shot = 1; shot <= 17; shot += 1)
-      await h.supervisor.steer.steerFromCrewmateTab(h.taskId, `Shot ${shot}.`, {
-        images: [{ mimeType: "image/png" as const, data: PIXEL, name: `shot-${shot}.png` }],
-      });
-    await vi.waitFor(() => expect(steers(h, h.taskId)).toHaveLength(17));
-    h.crewmate.steer.mockReset();
-
-    await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now() + 3_600_000);
-    expect(h.crewmate.steer).toHaveBeenCalledTimes(1);
-    expect(h.crewmate.steer.mock.calls[0]?.[1]).toHaveLength(16);
-    expect(String(h.crewmate.steer.mock.calls[0]?.[0])).not.toContain("Shot 17.");
-    await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now() + 3_600_000);
-    expect(h.crewmate.steer).toHaveBeenCalledTimes(2);
-    expect(h.crewmate.steer.mock.calls[1]?.[1]).toHaveLength(1);
-    expect(String(h.crewmate.steer.mock.calls[1]?.[0])).toContain("Shot 17.");
-  });
-
-  // The work link's limits are a computer that runs work's own: a session on this Mac takes the
-  // lane's batch whole, as before.
-  it("steers a session on this Mac every due picture line at once", async () => {
-    const h = await running();
-    h.crewmate.steer.mockRejectedValue(new Error("The turn did not take the steer."));
-    for (let shot = 1; shot <= 17; shot += 1)
-      await h.supervisor.steer.steerFromCrewmateTab(h.taskId, `Shot ${shot}.`, {
-        images: [{ mimeType: "image/png" as const, data: PIXEL, name: `shot-${shot}.png` }],
-      });
-    await vi.waitFor(() => expect(steers(h, h.taskId)).toHaveLength(17));
-    h.crewmate.steer.mockReset();
-
-    await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now() + 3_600_000);
-    expect(h.crewmate.steer).toHaveBeenCalledTimes(1);
-    expect(h.crewmate.steer.mock.calls[0]?.[1]).toHaveLength(17);
-  });
-
-  // A computer that runs work reads one frame of 64 MiB, its invoke envelope included. Eleven
-  // photograph-sized pictures make an order past it; each steer and prompt the placed session sends
-  // fits a frame, and every line arrives.
-  it("sends a computer that runs work no steer or prompt longer than one frame of its link, and the rest after", async () => {
-    const h = await running({ folders: () => undefined });
-    h.tasks.placement.setDevice(h.taskId, MINI);
-    h.crewmate.steer.mockRejectedValue(new Error("The turn did not take the steer."));
-    const shots = Array.from({ length: 11 }, (_, at) => at + 1);
-    for (const shot of shots)
-      await h.supervisor.steer.steerFromCrewmateTab(h.taskId, `Shot ${shot}.`, {
-        images: [
-          { mimeType: "image/png" as const, data: noisePng(shot), name: `shot-${shot}.png` },
-        ],
-      });
-    await vi.waitFor(() => expect(steers(h, h.taskId)).toHaveLength(11));
-    const unsplit = h.inbox
-      .allFor(h.taskId)
-      .flatMap((row) => rowAttachments([row]))
-      .reduce((sum, ref) => sum + Math.ceil(ref.bytes / 3) * 4, 0);
-    expect(unsplit).toBeGreaterThan(CONNECTION_MAX_FRAME_BYTES);
-
-    const frames: Frame[] = [];
-    through(h.crewmate, framedPlaced(h.taskId, frames, { refuseSteers: 1 }));
-
-    // The sweep's steer, refused there, carries the lines that fit and leaves the rest due.
-    await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now() + 3_600_000);
-    expect(frames).toHaveLength(1);
-    expect(frames[0]?.channel).toBe("inf:session:steer");
-    expect(frames[0]?.images).toBeGreaterThan(1);
-    expect(frames[0]?.text).not.toContain("Shot 11.");
-
-    // The turn ends; once the lines fall due, prompts carry them, each in one frame.
-    h.crewmate.finishPrompt();
-    await tick();
-    vi.setSystemTime(Date.now() + 3_600_000);
-    await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now());
-    await vi.waitFor(() => expect(frames).toHaveLength(2));
-    expect(frames[1]?.channel).toBe("inf:session:prompt");
-    expect(frames[1]?.text).not.toContain("Shot 11.");
-    h.crewmate.finishPrompt();
-    await vi.waitFor(() => expect(frames).toHaveLength(3));
-    expect(frames[2]?.channel).toBe("inf:session:prompt");
-    for (const frame of frames) expect(frame.bytes).toBeLessThanOrEqual(CONNECTION_MAX_FRAME_BYTES);
-    const prompted = frames.slice(1).map((frame) => frame.text);
-    for (const shot of shots)
-      expect(prompted.filter((text) => text.includes(`Shot ${shot}.`))).toHaveLength(1);
-    expect((frames[1]?.images ?? 0) + (frames[2]?.images ?? 0)).toBe(11);
-  });
-
-  // A prompt also carries the turn's context after the rows chosen for it: here a first mate's
-  // question of about 9,000 characters, still pending, listed beside them. Ten photograph-sized
-  // pictures and an eleventh line with a picture sized to the room left fit one frame on the
-  // lane's words and pictures alone, and pass it with that list and the invoke envelope; the
-  // eleventh line waits for the next prompt.
-  it("sends a computer that runs work no prompt longer than one frame once the turn's context is added", async () => {
-    const h = await running({ folders: () => undefined, takesResponses: () => true });
-    h.tasks.placement.setDevice(h.taskId, MINI);
-    const frames: Frame[] = [];
-    const placed = framedPlaced(h.taskId, frames);
-    through(h.crewmate, placed);
-    const question = Array.from(
-      { length: 105 },
-      (_, at) => `${at + 1}. Did the meter count press ${at + 1}, and which reading showed it?`,
-    ).join("\n");
-    await h.supervisor.steer.steerCrewmate(h.taskId, question, "firstmate", {
-      response: { mode: "expected" },
-    });
-    await tick();
-    const [told, , order] = h.crewmate.steer.mock.calls[0] ?? [];
-    h.crewmate.emit({
-      type: "input_read",
-      textSha256: sha256(String(told)),
-      entry: "id:u1",
-      order,
-    });
-    await tick();
-
-    h.crewmate.steer.mockRejectedValue(new Error("The turn did not take the steer."));
-    const shots = Array.from({ length: 10 }, (_, at) => at + 1);
-    for (const shot of shots)
-      await h.supervisor.steer.steerFromCrewmateTab(h.taskId, `Shot ${shot}.`, {
-        images: [
-          { mimeType: "image/png" as const, data: noisePng(shot), name: `shot-${shot}.png` },
-        ],
-      });
-    const shotOf = (row: InboxRow) => /Shot (\d+)\./.exec(laneTurnText([row]))?.[1];
-    const lane = () => h.inbox.allFor(h.taskId).filter((row) => shotOf(row) !== undefined);
-    await vi.waitFor(() => expect(lane()).toHaveLength(10));
-    // The eleventh line takes the frame's room the pictures leave, less the room an order keeps
-    // beside its rows and 2 KiB.
-    const used = lane().reduce(
-      (sum, row) =>
-        sum +
-        Buffer.byteLength(JSON.stringify(laneTurnText([row]))) +
-        4 +
-        rowAttachments([row]).reduce((all, ref) => all + Math.ceil(ref.bytes / 3) * 4 + 64, 0),
-      0,
-    );
-    const tenth = lane().at(-1) as InboxRow;
-    const filler = fillerLine(
-      CONNECTION_MAX_FRAME_BYTES - SESSION_ORDER_ROOM - used - 2048,
-      Buffer.byteLength(JSON.stringify(laneTurnText([tenth]))) + 4,
-      11,
-    );
-    expect(filler.words).toBeGreaterThanOrEqual(0);
-    expect(filler.words).toBeLessThan(CARD_REPLY_MAX_CHARS);
-    expect(Buffer.from(filler.data, "base64").length).toBeLessThan(TURN_IMAGE_MAX_BYTES);
-    await h.supervisor.steer.steerFromCrewmateTab(
-      h.taskId,
-      `Shot 11. ${"a".repeat(filler.words)}`,
-      {
-        images: [{ mimeType: "image/png" as const, data: filler.data, name: "shot-11.png" }],
-      },
-    );
-    await vi.waitFor(() => expect(lane()).toHaveLength(11));
-
-    h.crewmate.finishPrompt();
-    await tick();
-    vi.setSystemTime(Date.now() + 3_600_000);
-    const chosen = h.supervisor.facts.deliverableRows(h.taskId, Date.now());
-    expect(chosen.map(shotOf)).toEqual([...shots, 11].map(String));
-    const pictures = h.supervisor.facts.rowPictures(h.taskId, chosen).images;
-    expect(placed.promptOverflow(laneTurnText(chosen), pictures)).toBeLessThanOrEqual(0);
-
-    const before = frames.length;
-    await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now());
-    await vi.waitFor(() => expect(frames).toHaveLength(before + 1));
-    const first = frames[before];
-    expect(first?.channel).toBe("inf:session:prompt");
-    expect(first?.text).toContain("1. Did the meter count press 1,");
-    expect(first?.text).toContain("Shot 10.");
-    expect(first?.text).not.toContain("Shot 11.");
-    h.crewmate.finishPrompt();
-    await vi.waitFor(() => expect(frames).toHaveLength(before + 2));
-    const prompted = frames.slice(before);
-    for (const frame of prompted) {
-      expect(frame.channel).toBe("inf:session:prompt");
-      expect(frame.bytes).toBeLessThanOrEqual(CONNECTION_MAX_FRAME_BYTES);
-    }
-    for (const shot of [...shots, 11])
-      expect(prompted.filter((frame) => frame.text.includes(`Shot ${shot}.`))).toHaveLength(1);
-    expect(prompted.reduce((sum, frame) => sum + frame.images, 0)).toBe(11);
-    expect(h.tasks.get(h.taskId)?.status).toBe("active");
-  });
-
   // The connection refuses an order longer than one frame before sending it. No model took that
   // prompt: the task stays open, and its line arrives on a later prompt.
   it("keeps a task open when its computer's link refuses a prompt as longer than one frame", async () => {
@@ -339,109 +106,6 @@ describe("one delivery from a crewmate's lane", () => {
     expect(frames[1]?.text).toContain("Count the second screen too.");
     expect(frames[1]?.images).toBe(1);
     expect(h.tasks.get(h.taskId)?.status).toBe("active");
-  });
-
-  // A task the last launch left with lines queued has no runtime at the next one: the sweep resumes
-  // it, and the first prompt the resumed conversation takes is split as any other prompt is. Here,
-  // as above, eleven picture lines fit one frame on the lane's own words and pictures, and pass it
-  // with the first mate's pending question listed beside them.
-  it("splits the first prompt a task resumed with no runtime takes once its context is added", async () => {
-    const h = await running({ folders: () => undefined, takesResponses: () => true });
-    h.tasks.placement.setDevice(h.taskId, MINI);
-    const question = Array.from(
-      { length: 105 },
-      (_, at) => `${at + 1}. Did the meter count press ${at + 1}, and which reading showed it?`,
-    ).join("\n");
-    await h.supervisor.steer.steerCrewmate(h.taskId, question, "firstmate", {
-      response: { mode: "expected" },
-    });
-    await tick();
-    const [told, , order] = h.crewmate.steer.mock.calls[0] ?? [];
-    h.crewmate.emit({
-      type: "input_read",
-      textSha256: sha256(String(told)),
-      entry: "id:u1",
-      order,
-    });
-    await tick();
-    h.crewmate.steer.mockRejectedValue(new Error("The turn did not take the steer."));
-    const shots = Array.from({ length: 10 }, (_, at) => at + 1);
-    for (const shot of shots)
-      await h.supervisor.steer.steerFromCrewmateTab(h.taskId, `Shot ${shot}.`, {
-        images: [
-          { mimeType: "image/png" as const, data: noisePng(shot), name: `shot-${shot}.png` },
-        ],
-      });
-    const shotOf = (row: InboxRow) => /Shot (\d+)\./.exec(laneTurnText([row]))?.[1];
-    const lane = () => h.inbox.allFor(h.taskId).filter((row) => shotOf(row) !== undefined);
-    await vi.waitFor(() => expect(lane()).toHaveLength(10));
-    const used = lane().reduce(
-      (sum, row) =>
-        sum +
-        Buffer.byteLength(JSON.stringify(laneTurnText([row]))) +
-        4 +
-        rowAttachments([row]).reduce((all, ref) => all + Math.ceil(ref.bytes / 3) * 4 + 64, 0),
-      0,
-    );
-    const tenth = lane().at(-1) as InboxRow;
-    const filler = fillerLine(
-      CONNECTION_MAX_FRAME_BYTES - SESSION_ORDER_ROOM - used - 2048,
-      Buffer.byteLength(JSON.stringify(laneTurnText([tenth]))) + 4,
-      11,
-    );
-    expect(filler.words).toBeGreaterThanOrEqual(0);
-    expect(filler.words).toBeLessThan(CARD_REPLY_MAX_CHARS);
-    expect(Buffer.from(filler.data, "base64").length).toBeLessThan(TURN_IMAGE_MAX_BYTES);
-    await h.supervisor.steer.steerFromCrewmateTab(
-      h.taskId,
-      `Shot 11. ${"a".repeat(filler.words)}`,
-      {
-        images: [{ mimeType: "image/png" as const, data: filler.data, name: "shot-11.png" }],
-      },
-    );
-    await vi.waitFor(() => expect(lane()).toHaveLength(11));
-    await h.supervisor.disposeAll();
-
-    const boot = fakeCrewmate();
-    const frames: Frame[] = [];
-    through(boot, framedPlaced(h.taskId, frames));
-    // That computer holds its working copy, where the resume opens its conversation.
-    const factory = {
-      backend: "claude" as const,
-      controlProfile: CLAUDE_CONTROL_PROFILE,
-      open: async () => boot,
-    };
-    const fresh = reboot(
-      h,
-      vi.fn(async () => boot),
-      {
-        machines: workComputer(MINI, "Studio Mac mini", {
-          folders: () => ({ work: "/tmp/wt", sessions: "/tmp/sessions" }),
-          factories: () => ({ claude: factory, pi: { ...factory, backend: "pi" as const } }),
-          takesResponses: () => true,
-        }),
-      },
-    );
-    vi.setSystemTime(Date.now() + 3_600_000);
-    expect(fresh.facts.deliverableRows(h.taskId, Date.now()).map(shotOf)).toEqual(
-      [...shots, 11].map(String),
-    );
-    await fresh.watch.sweepTaskLane(h.taskId, Date.now());
-    await vi.waitFor(() => expect(frames).toHaveLength(1));
-    expect(frames[0]?.channel).toBe("inf:session:prompt");
-    expect(frames[0]?.text).toContain("1. Did the meter count press 1,");
-    expect(frames[0]?.text).toContain("Shot 10.");
-    expect(frames[0]?.text).not.toContain("Shot 11.");
-    boot.finishPrompt();
-    await vi.waitFor(() => expect(frames).toHaveLength(2));
-    for (const frame of frames) {
-      expect(frame.channel).toBe("inf:session:prompt");
-      expect(frame.bytes).toBeLessThanOrEqual(CONNECTION_MAX_FRAME_BYTES);
-    }
-    for (const shot of [...shots, 11])
-      expect(frames.filter((frame) => frame.text.includes(`Shot ${shot}.`))).toHaveLength(1);
-    expect(frames.reduce((sum, frame) => sum + frame.images, 0)).toBe(11);
-    await fresh.disposeAll();
   });
 
   // A line kept for the next turn reads as waiting in Activity until the session takes it. A prompt
@@ -619,21 +283,17 @@ describe("one delivery from a crewmate's lane", () => {
     },
   );
 
-  // Five set-aside lines of four pictures each go back as more than one steer to a computer that
-  // runs work carries. The first mate's message waits behind all five, also while the first four
+  // Five set-aside lines of a picture each go back as more than one steer, since one model request
+  // takes four pictures. The first mate's message waits behind all five, also while the first four
   // wait out a refused steer.
   it("keeps the first mate's message behind every row it puts back when they go in more than one steer", async () => {
     const h = await running({ folders: () => undefined, takesResponses: () => true });
     h.tasks.placement.setDevice(h.taskId, MINI);
     seedDelivery(h.tasks, h.taskId, { mergeAuthorization: standingApproval() });
     h.crewmate.steer.mockRejectedValue(new Error("The turn did not take the steer."));
-    const four = [1, 2, 3, 4].map((shot) => ({
-      mimeType: "image/png" as const,
-      data: PIXEL,
-      name: `shot-${shot}.png`,
-    }));
+    const one = [{ mimeType: "image/png" as const, data: PIXEL, name: "shot.png" }];
     for (let line = 1; line <= 5; line += 1)
-      await h.supervisor.steer.steerFromCrewmateTab(h.taskId, `Line ${line}.`, { images: four });
+      await h.supervisor.steer.steerFromCrewmateTab(h.taskId, `Line ${line}.`, { images: one });
     await vi.waitFor(() => expect(steers(h, h.taskId)).toHaveLength(5));
     for (let hour = 1; hour <= 16; hour += 1)
       await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now() + hour * 3_600_000);
@@ -681,8 +341,8 @@ describe("one delivery from a crewmate's lane", () => {
     expect(last.indexOf("Line 5.")).toBeLessThan(last.indexOf("How is it going?"));
   });
 
-  // Lines the first mate's message put back can be set aside again: here five lines of four
-  // pictures, more than one steer to a computer that runs work carries. That message and its
+  // Lines the first mate's message put back can be set aside again: here five lines of a picture
+  // each, more than one steer carries, since one model request takes four pictures. That message and its
   // request still wait for them, through a later message that puts them back once more, while a
   // line of the captain's unrelated to them goes at once.
   it("keeps the first mate's message behind the lines it put back when the lane sets them aside again", async () => {
@@ -697,13 +357,9 @@ describe("one delivery from a crewmate's lane", () => {
       for (let hour = 1; hour <= 16; hour += 1)
         await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now() + hour * 3_600_000);
     };
-    const four = [1, 2, 3, 4].map((shot) => ({
-      mimeType: "image/png" as const,
-      data: PIXEL,
-      name: `shot-${shot}.png`,
-    }));
+    const one = [{ mimeType: "image/png" as const, data: PIXEL, name: "shot.png" }];
     for (let line = 1; line <= 5; line += 1)
-      await h.supervisor.steer.steerFromCrewmateTab(h.taskId, `Line ${line}.`, { images: four });
+      await h.supervisor.steer.steerFromCrewmateTab(h.taskId, `Line ${line}.`, { images: one });
     await vi.waitFor(() => expect(steers(h, h.taskId)).toHaveLength(5));
     await setAside();
     const lines = h.inbox.allFor(h.taskId).map((row) => row.id);
@@ -784,7 +440,7 @@ describe("one delivery from a crewmate's lane", () => {
   });
 
   // The first mate's message relays the captain's words, so it takes a mark, and waits behind the
-  // five lines it put back, more than one prompt to a computer that runs work carries. The lane
+  // five lines it put back, more than one prompt carries, since one model request takes four pictures. The lane
   // sets the lines aside again, and a later message puts them back under newer marks: the waiting
   // message's mark goes after theirs, so declaring through their newest mark leaves the kept merge
   // held until it is read.
@@ -822,13 +478,9 @@ describe("one delivery from a crewmate's lane", () => {
       for (let hour = 1; hour <= 16; hour += 1)
         await h.supervisor.watch.sweepTaskLane(h.taskId, Date.now() + hour * 3_600_000);
     };
-    const four = [1, 2, 3, 4].map((shot) => ({
-      mimeType: "image/png" as const,
-      data: PIXEL,
-      name: `shot-${shot}.png`,
-    }));
+    const one = [{ mimeType: "image/png" as const, data: PIXEL, name: "shot.png" }];
     for (let line = 1; line <= 5; line += 1)
-      await h.supervisor.steer.steerFromCrewmateTab(h.taskId, `Line ${line}.`, { images: four });
+      await h.supervisor.steer.steerFromCrewmateTab(h.taskId, `Line ${line}.`, { images: one });
     await vi.waitFor(() => expect(steers(h, h.taskId)).toHaveLength(5));
     await setAside();
     const lines = h.inbox.allFor(h.taskId).map((row) => row.id);

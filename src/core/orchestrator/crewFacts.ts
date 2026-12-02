@@ -44,6 +44,7 @@ import {
   guidanceMarkOf,
   guidanceOf,
   laneTurnText,
+  oneRequestOfRows,
   rowAttachments,
 } from "./wakes";
 import { deliverableOf } from "./workShape";
@@ -154,10 +155,11 @@ export class CrewFacts {
 
   constructor(private readonly core: CrewCore) {}
 
-  deliverableRows(taskId: string, now: number): InboxRow[] {
-    const pending = this.core.options.inbox.pending(taskId, now, {
-      maxAttempts: INBOX_ATTEMPT_MAX,
-    });
+  deliverableRows(taskId: string, now: number, through = Number.POSITIVE_INFINITY): InboxRow[] {
+    // A row past the newest a send let through (`admit`) is not due to this delivery.
+    const pending = this.core.options.inbox
+      .pending(taskId, now, { maxAttempts: INBOX_ATTEMPT_MAX })
+      .filter((row) => row.id <= through);
     // A captain's guidance mark is read in the order of its marks, which a declaration clears
     // through: marked rows wait behind a lower mark the conversation has not taken, so the
     // crewmate never declares a newer mark first and leaves an older one unread. A row the first
@@ -172,7 +174,10 @@ export class CrewFacts {
     // prefix of that order, so what is left stays due behind what it follows.
     const marked = this.unreadMarks(taskId);
     const listed = new Set(pending.map((row) => row.id));
-    const rows = [...pending, ...marked.filter((row) => !listed.has(row.id) && dueNow(row, now))];
+    const rows = [
+      ...pending,
+      ...marked.filter((row) => !listed.has(row.id) && row.id <= through && dueNow(row, now)),
+    ];
     const due = new Set(rows.map((row) => row.id));
     const setAside = this.strandedRows(taskId);
     const stillLed = ledBy(setAside);
@@ -210,7 +215,8 @@ export class CrewFacts {
         (pictures > SESSION_IMAGES_MAX || bytes > CONNECTION_MAX_FRAME_BYTES - SESSION_ORDER_ROOM)
       );
     });
-    return fits < 0 ? served : served.slice(0, fits);
+    // As many of those as one model request's pictures allow (`oneRequestOfRows`).
+    return oneRequestOfRows(fits < 0 ? served : served.slice(0, fits));
   }
 
   /**
@@ -294,6 +300,33 @@ export class CrewFacts {
     ]
       .filter((row) => guidanceMarkOf(row.facts) !== undefined)
       .sort((a, b) => markOf(a) - markOf(b));
+  }
+
+  /**
+   * A send recorded its row on the task's lane: the task's next turns take it and every row before
+   * it, in the backlog or stopped too, and no row after it, until a stop or a move to the backlog
+   * (`revokeSends`). Kept by task, so a hand-over's wait or a reopened conversation keeps the bound
+   * the send set, never a newer one.
+   */
+  admit(taskId: string, rowId: number): void {
+    this.sendBounds.set(taskId, Math.max(rowId, this.sendBounds.get(taskId) ?? rowId));
+  }
+
+  revokeSends(taskId: string): void {
+    this.sendBounds.delete(taskId);
+  }
+
+  /** The newest row a send let through (`admit`), while a row up to it is still due. */
+  admitted(taskId: string): number | undefined {
+    const through = this.sendBounds.get(taskId);
+    if (through === undefined) return undefined;
+    const due = this.dueRows(taskId, this.core.now());
+    return due.some((row) => row.id <= through) ? through : undefined;
+  }
+
+  private dueRows(taskId: string, now: number): InboxRow[] {
+    const rows = this.core.options.inbox.pending(taskId, now, { maxAttempts: INBOX_ATTEMPT_MAX });
+    return this.served(taskId, rows);
   }
 
   /**

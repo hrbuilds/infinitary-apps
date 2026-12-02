@@ -33,7 +33,7 @@ import type { CrewCore } from "./crewCore";
 import { handedDirections } from "./crewDirections";
 import { isStandingNotice } from "./crewFacts";
 import { type MoveAsk, SUPERVISOR_STEER, type TaskRuntime } from "./crewRuntime";
-import { isSignInFailure, signInCardText, signInProvider } from "./crewSignIn";
+import { signInCardText } from "./crewSignIn";
 import type { PersonalLiveDelegate } from "./crewSupervisorOptions";
 import { isSignInFailure, signInProvider } from "./crewTurnSignIn";
 import { updatePauseLine } from "./crewUpdates";
@@ -288,7 +288,10 @@ export class CrewTurns {
         order,
         readsLater ? taken : undefined,
       );
-      if (laneImages?.length) await task.session?.prompt(served, laneImages, order);
+      let promptUnread = false;
+      if (task.session?.promptOrJoin)
+        promptUnread = (await task.session.promptOrJoin(served, laneImages, order)) === "unread";
+      else if (laneImages?.length) await task.session?.prompt(served, laneImages, order);
       else if (order) await task.session?.prompt(served, undefined, order);
       else await task.session?.prompt(served);
       if (this.core.disposed()) return;

@@ -27,6 +27,8 @@ import { CrewTranscripts, inputNote } from "./crewTranscript";
 fakeCrewTimersEachTest();
 
 const TYPED = "Keep the toggle reachable with Tab too";
+/** A line that sent the file shows the captain's words and its name, never its text. */
+const SHOWN = `${TYPED}\n[attached notes.md]`;
 const SESSION = "5a1d2c3e-0f00-4bcd-8e11-2a6f0c9d7b10";
 
 describe("the Crewmate tab's first prompt, as the crew assembles it", () => {
@@ -142,7 +144,7 @@ describe("the Crewmate tab's first prompt, as the crew assembles it", () => {
     );
     const sent = of("sent");
     expect(sent.map(({ from, text }) => ({ from, text }))).toEqual([
-      { from: "captain", text: TYPED },
+      { from: "captain", text: SHOWN },
       { from: "firstmate", text: repeat },
     ]);
     expect(sent[1]?.id).toMatch(/#u2$/);
@@ -173,7 +175,7 @@ describe("the Crewmate tab's first prompt, as the crew assembles it", () => {
         line.kind === "sent" ? [{ from: line.from, text: line.text }] : [],
       ),
     ).toEqual([
-      { from: "captain", text: TYPED },
+      { from: "captain", text: SHOWN },
       { from: "firstmate", text: repeat },
     ]);
     expect(JSON.stringify(before)).not.toContain("full text:");
@@ -290,9 +292,9 @@ describe("the Crewmate tab's first prompt, as the crew assembles it", () => {
           : [],
       ),
     ).toEqual([
-      { from: "captain", text: TYPED, at: "u1", queued: false },
+      { from: "captain", text: SHOWN, at: "u1", queued: false },
       { from: "firstmate", text: asked, at: "u1", queued: false },
-      { from: "captain", text: later, at: "u2", queued: false },
+      { from: "captain", text: `${later}\n[attached notes.md]`, at: "u2", queued: false },
       { from: "firstmate", text: followUp, at: "u2", queued: false },
     ]);
     expect(JSON.stringify(lines)).not.toContain("The Theme row sits under Layout.");

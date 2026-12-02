@@ -187,6 +187,18 @@ export const steerEventDataSchema = z.object({
    * it: empty until one is read, so a line recorded with it reads as waiting until then.
    */
   prompts: z.array(z.string()).optional(),
+  /**
+   * The text files the captain sent with it, pasted or dropped, by name and
+   * size (docs/composer.md, "Files you sent"): the Crewmate tab draws each
+   * as a row beside their words (`words`) in place of its preview.
+   */
+  files: z.array(sentFileSchema).optional(),
+  /**
+   * With `files`, the captain's own words, redacted as the text is: the
+   * Crewmate tab shows them beside the rows even when redaction rewrote the
+   * text so far that `words` no longer spans them.
+   */
+  typed: z.string().optional(),
 });
 export type SteerEventData = z.infer<typeof steerEventDataSchema>;
 

@@ -666,13 +666,24 @@ export class TaskTurns {
         cardId: input.cardId,
         inboxId: input.inboxId,
         ...(input.panel ? { panel: input.panel } : {}),
-        // The span stands only on the text it was measured on.
-        ...(input.words && text === input.text ? { words: input.words } : {}),
-        ...(head !== undefined ? { filesAt: head.length } : {}),
+        ...(input.words ? spanIn(text, input.text, input.words) : {}),
         ...(input.actor === "captain" && input.pictures?.length
           ? { pictures: input.pictures }
           : {}),
+        ...(head !== undefined ? { filesAt: head.length } : {}),
         ...(typeof input.inboxId === "number" ? { prompts: [] } : {}),
+        ...(input.actor === "captain" && input.files?.length
+          ? {
+              files: input.files,
+              // Scrubbed and redacted as the steer's text is, so it keeps nothing that text drops.
+              typed: redactObserveText(
+                withoutOutsideWords(
+                  input.words ? input.text.slice(input.words.from, input.words.to).trim() : "",
+                  at,
+                ),
+              ),
+            }
+          : {}),
       };
       return this.writer.addEvent({
         taskId: id,

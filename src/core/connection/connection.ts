@@ -1618,9 +1618,8 @@ export function startConnection(options: ConnectionOptions): HomeConnection {
       const client = workClient(deviceId, askOptions?.anyVersion === true);
       if (!client) return Promise.reject(new DeviceOutOfReachError());
       const id = nextAsk++;
-      let text: string;
-      try {
-        text = JSON.stringify({
+      const frame = () =>
+        JSON.stringify({
           t: "invoke",
           id,
           channel: channelIn(channel, client.spelling),
@@ -1633,8 +1632,8 @@ export function startConnection(options: ConnectionOptions): HomeConnection {
         return Promise.reject(error instanceof Error ? error : new Error(String(error)));
       }
       // The computer cuts the link on a longer frame, losing every order on it; this one alone is
-      // refused, and its sender keeps what it carried.
-      const bytes = Buffer.byteLength(text, "utf8");
+      // refused, and its sender keeps what it carried. A secret's order is framed only as it goes.
+      const bytes = text === undefined ? 0 : Buffer.byteLength(text, "utf8");
       if (bytes > CONNECTION_MAX_FRAME_BYTES) return Promise.reject(new OrderTooLongError(bytes));
       return new Promise((resolve, reject) => {
         client.asked.set(id, { resolve, reject });

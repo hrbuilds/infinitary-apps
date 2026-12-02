@@ -1034,6 +1034,13 @@ export class AntigravitySession implements ModelSession {
     }
     if (turn.kind !== "running" || !this.record) return;
     const taskId = this.spec.owner;
+    if (
+      update.sessionUpdate === "agent_message_chunk" ||
+      update.sessionUpdate === "agent_thought_chunk" ||
+      update.sessionUpdate === "tool_call"
+    ) {
+      if (!this.countRequest(turn)) return;
+    }
     // Only the model's own answer - words, thinking or a call - shows it took the prompt.
     switch (update.sessionUpdate) {
       case "agent_message_chunk": {
@@ -1061,6 +1068,10 @@ export class AntigravitySession implements ModelSession {
         if (!turn.started.has(callId)) {
           // An update for a call the model never began is no answer to this prompt.
           if (update.sessionUpdate !== "tool_call") return;
+          if (this.seat && !this.seatAllows(update)) {
+            void this.abort(ANTIGRAVITY_WORDS.notIsolated);
+            return;
+          }
           this.read(turn);
           turn.started.add(callId);
           const toolName = toolNameOf(update, this.own);
@@ -1170,10 +1181,7 @@ export class AntigravitySession implements ModelSession {
     const blocks: Record<string, unknown>[] = [];
     const lead = this.instructionsHeld ? undefined : this.instructionsText();
     if (lead) blocks.push({ type: "text", text: lead });
-    blocks.push({ type: "text", text });
-    for (const image of images ?? []) {
-      blocks.push({ type: "image", data: image.data, mimeType: image.mimeType });
-    }
+    blocks.push(...promptBlocks(text, images));
     this.emit({ type: "request_started" });
     this.sayModel();
     turn.live = live;
@@ -1230,14 +1238,40 @@ export class AntigravitySession implements ModelSession {
       else this.fail(turn, caught);
       return false;
     }
-    if (lead) this.instructionsHeld = true;
-    if (this.turn !== turn) return;
+    sent.answered = true;
+    sent.taken = true;
+    sent.answer = answer;
+    if (this.turn !== turn) return true;
+    turn.usage = addedUsage(turn.usage, usageOf(answer));
+    // A later prompt still out carries the turn's end.
+    if (turn.sent.slice(turn.sent.indexOf(sent) + 1).some((other) => !other.answered)) return true;
+    this.settle(turn, answer);
+    return true;
+  }
+
+  /** Ends a turn on the answer that carries its end. */
+  private settle(turn: Running, answer: unknown): void {
     const stop = isRecord(answer) ? answer.stopReason : undefined;
-    const usage = usageOf(answer);
+    const usage = turn.usage;
     // A cancelled or refused prompt the model never answered is no read of it.
     switch (stop) {
       case "end_turn":
         this.read(turn);
+        // On the seat every answered model request reports usage; a turn
+        // the program ended with none ended on a failure it told in words.
+        if (this.seat && !usageOf(answer)) {
+          this.finish(turn, {
+            error:
+              this.record?.openText().trim() ||
+              m.accountsAntigravityTurnLimit({ reason: m.accountsAntigravityTurnLimitUnknown() }),
+          });
+          return;
+        }
+        // A turn that ended well read every steer the program took: one cut
+        // short answered at once, and the rest ran in this turn.
+        if (cutOf(turn) === undefined) {
+          for (const each of turn.sent) if (each.steer && each.taken) this.readSteer(each.steer);
+        }
         this.finish(turn, { usage });
         return;
       case "cancelled":
@@ -1327,11 +1361,23 @@ export class AntigravitySession implements ModelSession {
     if (turn.read) return;
     turn.read = true;
     turn.entry = this.record?.user(turn.text, turn.images);
-    this.emit({
-      type: "input_read",
-      textSha256: createHash("sha256").update(turn.text).digest("hex"),
+    this.emitRead(turn.text, {
       ...(turn.entry && this.id ? { entry: `id:${this.id}/${turn.entry}` } : {}),
       ...(turn.order ? { order: turn.order } : {}),
+    });
+  }
+
+  private readSteer(steer: { text: string; read: boolean }): void {
+    if (steer.read) return;
+    steer.read = true;
+    this.emitRead(steer.text);
+  }
+
+  private emitRead(text: string, at: { entry?: string; order?: string } = {}): void {
+    this.emit({
+      type: "input_read",
+      textSha256: createHash("sha256").update(text).digest("hex"),
+      ...at,
     });
   }
 

@@ -262,6 +262,36 @@ export class ClaudeRollingSession extends ClaudeQueryCore<SessionEvent> implemen
     });
   }
 
+  promptOrJoin(
+    text: string,
+    images?: SessionImage[],
+    order?: string,
+  ): Promise<undefined | "unread"> {
+    if (this.afterJoined)
+      return new Promise((resolve, reject) => {
+        this.afterJoined?.push(() => {
+          void this.promptOrJoin(text, images, order).then(resolve, reject);
+        });
+      });
+    const turn = this.turn;
+    if (
+      this.life !== "open" ||
+      turn.kind !== "running" ||
+      turn.by !== "continuation" ||
+      turn.joined
+    )
+      return this.prompt(text, images, order).then(() => undefined);
+    return new Promise<undefined | "unread">((resolve) => {
+      const connection = this.connection;
+      const input =
+        connection && !this.safeStop.stopping
+          ? this.push(connection, "steer", text, images, order)
+          : undefined;
+      turn.joined = { input, resolve };
+      this.joinedInput = turn.joined;
+    });
+  }
+
   private async start(
     mine: Starting,
     text: string,
@@ -795,10 +825,11 @@ export class ClaudeRollingSession extends ClaudeQueryCore<SessionEvent> implemen
     text: string,
     images: SessionImage[] | undefined,
     order?: string,
-  ): void {
+  ): Pushed | undefined {
     const uuid = randomUUID();
     if (this.turn.kind !== "running") return;
-    this.turn.pushed.push({ uuid, kind, text, acked: false, ...(order ? { order } : {}) });
+    const input: Pushed = { uuid, kind, text, acked: false, ...(order ? { order } : {}) };
+    this.turn.pushed.push(input);
     connection.input.push(
       userMessage(text, kind === "steer" ? CLAUDE_STEER_PRIORITY : undefined, images, uuid),
     );
@@ -944,21 +975,15 @@ export class ClaudeRollingSession extends ClaudeQueryCore<SessionEvent> implemen
     }
     if (record.type === "user" && record.isReplay === true && typeof record.uuid === "string") {
       this.acksSeen = true;
+      const joined = this.joinedInput?.input;
       // An acknowledgement can arrive after its turn ended, even once the next one started.
-      const pushed = [
-        ...(this.turn.kind === "starting" ? [] : this.turn.pushed),
-        ...this.settled,
-      ].find((entry) => entry.uuid === record.uuid);
-      if (pushed && !pushed.acked) {
-        pushed.acked = true;
-        // The transcript records a prompt under this uuid, a folded steer naming it as its source.
-        this.emit({
-          type: "input_read",
-          textSha256: sha256(pushed.text),
-          entry: `id:${pushed.uuid}`,
-          ...(pushed.order ? { order: pushed.order } : {}),
-        });
-      }
+      const pushed =
+        joined?.uuid === record.uuid
+          ? joined
+          : [...(this.turn.kind === "starting" ? [] : this.turn.pushed), ...this.settled].find(
+              (entry) => entry.uuid === record.uuid,
+            );
+      if (pushed) this.acknowledge(pushed);
     }
     if (record.type === "stream_event" && record.event?.type === "message_start") {
       // One model request begins: the per-inference clock starts over.
@@ -1115,7 +1140,13 @@ export class ClaudeRollingSession extends ClaudeQueryCore<SessionEvent> implemen
   private acknowledge(input: Pushed): void {
     if (input.acked) return;
     input.acked = true;
-    this.emit({ type: "input_read", textSha256: sha256(input.text) });
+    // The transcript records a prompt under this uuid, a folded steer naming it as its source.
+    this.emit({
+      type: "input_read",
+      textSha256: sha256(input.text),
+      entry: `id:${input.uuid}`,
+      ...(input.order ? { order: input.order } : {}),
+    });
   }
 
   private async settleJoined(joined: {
@@ -1142,6 +1173,7 @@ export class ClaudeRollingSession extends ClaudeQueryCore<SessionEvent> implemen
     const pushed = turn.kind === "running" ? turn.pushed : [];
     this.turn = { kind: "idle", pushed };
     this.settled = pushed;
+    const joined = turn.kind === "running" && turn.by === "continuation" ? turn.joined : undefined;
     for (const entry of pushed) {
       if (entry.kind === "steer" && !entry.acked && entry !== joined?.input)
         this.held.push(entry.text);

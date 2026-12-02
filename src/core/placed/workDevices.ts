@@ -47,6 +47,7 @@ export type WorkDeviceLink = Pick<HomeConnection, "ask" | "onWorkDevice" | "onVi
       | "welcomedNow"
       | "liveToView"
       | "framing"
+      | "viewSupports"
     >
   >;
 

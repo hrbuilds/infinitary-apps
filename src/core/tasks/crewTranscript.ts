@@ -25,6 +25,7 @@ import { runsTaskCommand, taskCommandShown } from "../axi/names";
 import { redactObserveText } from "../observe/redact";
 import { CAPTAIN_MESSAGE_OPENINGS, CAPTAIN_WORDS_HEAD } from "../orchestrator/captainWakes";
 import { withoutOutsideWords } from "../storage/outsideDataScrub";
+import { spanWords, steerFiles, steerTyped } from "../storage/sentFiles";
 import { steerPictures } from "../storage/sentPictureRead";
 import {
   CLIENT_INTERRUPT_NOTICE,
@@ -701,10 +702,7 @@ function senderOf(event: TaskEvent): CrewSender {
  * of pictures or files alone, whose steer text is only the host's lead.
  */
 function captainWords(steer: TaskEvent): string | undefined {
-  const span = steer.data?.words as { from?: unknown; to?: unknown } | undefined;
-  if (!span || typeof span.from !== "number" || typeof span.to !== "number") return undefined;
-  if (span.from > span.to || span.to > steer.text.length) return undefined;
-  return steer.text.slice(span.from, span.to).trim();
+  return spanWords(steer);
 }
 
 /** A line placed among the others by its time, after every line at or before it. */

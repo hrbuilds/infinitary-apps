@@ -1,5 +1,5 @@
 import { placeKey, sendNotesLabel } from "@shared/cardNotes";
-import { CARD_REPLY_MAX_CHARS, onStage as cardOnStage, TURN_IMAGES_MAX } from "@shared/cards";
+import { CARD_REPLY_MAX_CHARS, onStage as cardOnStage } from "@shared/cards";
 import { limitBand, type PastedText } from "@shared/composer";
 import {
   type CrewLive,
@@ -16,6 +16,7 @@ import type { TaskDetail } from "@shared/tasks";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ComposerNoticeView } from "../app/ComposerNotice";
+import { picturesRefusal, takesPictureSets } from "../app/composer";
 import { useDictationField } from "../app/dictationField";
 import { useCommandKeys } from "../app/keyHints";
 import { useShellStore } from "../app/store";
@@ -300,11 +301,17 @@ function Composer({
       text.length > CARD_REPLY_MAX_CHARS
     )
       return;
-    // A file still being read, or more pictures than one message takes, keep the line here.
+    // A file still being read, or more pictures than the home takes in one message, keep the
+    // line here.
+    const sets = takesPictureSets(held);
     const holdNotice = isPreparing(pageNotes)
       ? ("files-preparing" as const)
-      : markedPictureCount(pageNotes, queued) + chosen.length > TURN_IMAGES_MAX
-        ? ("pictures-max" as const)
+      : !messagePicturesGo(
+            markedPictureCount(pageNotes, queued) + chosen.length,
+            picturesBytes(chosen),
+            sets,
+          )
+        ? picturesRefusal(sets)
         : undefined;
     if (holdNotice) {
       held.showReplyNotice(pageNotes, holdNotice);
@@ -338,6 +345,13 @@ function Composer({
                 : {}),
             }
           : undefined;
+      // A mark is weighed once drawn: past what the home takes now the line and all it carries
+      // stay, and the box says why.
+      const drawnSets = takesPictureSets(useShellStore.getState());
+      if (!messagePicturesGo(pictures.length, picturesBytes(pictures), drawnSets)) {
+        useShellStore.getState().showReplyNotice(pageNotes, picturesRefusal(drawnSets));
+        return;
+      }
       const result = await window.infinitary.task.steer(taskId, text, more);
       if (result.ok) {
         change("");

@@ -31,6 +31,12 @@ import { retiredResumeText } from "./crewSessions";
 import { laneOrder } from "./crewTurns";
 import { briefedPicturesLine, pendingPicturesLine } from "./handedPictures";
 import { isCaptainGuidance } from "./mergeAuthorization";
+import {
+  HANDOVER_UPDATE_REFUSED,
+  handOverMore,
+  handoverHost,
+  type PictureHandoverHost,
+} from "./pictureHandover";
 import { describeStatus } from "./settleService";
 import { toldInCrewmateTabLine } from "./threadWords";
 import {
@@ -543,6 +549,7 @@ export class CrewSteer {
         holds,
         split,
         attachments,
+        onHeld && ((id) => onHeld(id)),
       );
     }
     // A first mate steer's messages are the task's once it is recorded, so a task that has not
@@ -559,6 +566,7 @@ export class CrewSteer {
         holds,
         { riding, briefed: more.length, ...(gone ? { pending: gone } : {}) },
         attachments,
+        onHeld && ((id) => onHeld(id)),
       );
     const refused = this.pictureSetRefusal(taskId, attachments?.length ?? 0);
     if (refused) throw new Error(refused);
@@ -578,6 +586,7 @@ export class CrewSteer {
       attachments,
       (id, durable) => {
         row = { id, body: durable };
+        onHeld?.(id);
       },
     );
     // Recording runs to its end before its first wait, so `row` is set unless it was refused.
@@ -640,7 +649,7 @@ export class CrewSteer {
       body.facts.kind === "crewmate-tab-line"
         ? body.facts.captainText
         : undefined;
-    const files =
+    const filesBlock =
       typeof body !== "string" &&
       (body.facts.kind === "crewmate-tab-line" || body.facts.kind === "thread-reply")
         ? body.facts.files
@@ -650,7 +659,7 @@ export class CrewSteer {
       ...(words ? { words } : {}),
       ...(captainText !== undefined ? { captainText } : {}),
       ...(attachments?.length ? { pictures: attachments } : {}),
-      ...(files ? { files } : {}),
+      ...(filesBlock ? { filesBlock } : {}),
     };
     const reviewBuilder = this.core.reviewBuilderOf(this.core.options.tasks.get(taskId));
     const hasImages = Boolean(images?.length);
@@ -692,6 +701,9 @@ export class CrewSteer {
         // then names this message's row among those it leads, which wait until the crewmate
         // reads it (`CrewFacts.deliverableRows`).
         const putBack: number[] = [];
+        // The messages' pictures join the task in the transaction that writes
+        // the steer's row, so a write that fails leaves them off it.
+        if (given.named) this.core.options.tasks.capture.acceptAsks(taskId, given.named.asks);
         // The requests this message cancels are gone before the rows it puts back are weighed:
         // their block no longer rides a prompt beside those rows (`CrewFacts.guidanceUnfit`).
         for (const id of response?.cancel ?? []) this.core.options.inbox.cancelResponse(id);
@@ -781,6 +793,7 @@ export class CrewSteer {
           ...(typeof durable !== "string" && durable.ways ? { ways: durable.ways } : {}),
         };
         message = renderWake(durable);
+        notice = "";
       }
       if (response?.mode !== "expected") return this.enqueueSteer(taskId, durable);
       const requested = this.core.options.inbox.requestResponse(
@@ -797,10 +810,11 @@ export class CrewSteer {
         durable,
       );
       // A request asked for a captain's message ties that message to it.
-      if (response.ask)
-        this.core.options.tasks.capture.tieRequest(response.ask, taskId, requested.request.id);
+      for (const ask of response.ask ? [response.ask, ...(response.alsoAsks ?? [])] : [])
+        this.core.options.tasks.capture.tieRequest(ask, taskId, requested.request.id);
       durable = requested.body;
       message = renderWake(durable);
+      notice = "";
       return requested.inboxId;
     };
     const task = this.core.tasks.get(taskId);
@@ -810,7 +824,6 @@ export class CrewSteer {
         if (refused) throw new Error(refused);
       }
       const id = enqueue();
-      onHeld?.(id);
       this.recordSteer(taskId, message, source, "recorded-held", id);
       return "recorded-held";
     }
@@ -1140,11 +1153,11 @@ export class CrewSteer {
     inboxId: number,
   ): void {
     // The files block sits after the captain's words, so their span stands without it.
-    const filesAt = source.files ? message.indexOf(`\n${source.files}`) : -1;
+    const filesAt = source.filesBlock ? message.indexOf(`\n${source.filesBlock}`) : -1;
     const text =
       filesAt < 0
         ? message
-        : message.slice(0, filesAt) + message.slice(filesAt + 1 + (source.files?.length ?? 0));
+        : message.slice(0, filesAt) + message.slice(filesAt + 1 + (source.filesBlock?.length ?? 0));
     try {
       this.core.options.tasks.turns.recordSteer(taskId, {
         text,
@@ -1324,6 +1337,8 @@ export class CrewSteer {
           via: CREWMATE_TAB_VIA,
           // The accepted line owns copies of its pictures before its lane records it.
           ...(images ? { images, attachments: keepImages(randomUUID(), images) } : {}),
+          // The Crewmate tab draws each file as a row beside the words, never its contents.
+          ...(kept.length ? { files: kept } : {}),
         },
       );
     } catch (caught) {

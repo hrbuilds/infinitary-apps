@@ -226,7 +226,7 @@ export class CardActions {
       }
     }
     const feedback = isFeedbackRequest(typed);
-    const toFirstmate = this.answeredByFirstmate(card, typed, pressed?.closesTask === true);
+    const toFirstmate = this.replyToFirstmate(card, typed, pressed?.closesTask === true);
     // Files a task's computer cannot take refuse the reply before its thread records it.
     const cannotCross = this.filesRefusal(card, typed, files, pressed?.closesTask === true);
     if (cannotCross) throw cannotCross;
@@ -336,6 +336,8 @@ export class CardActions {
             cardId: id,
             images: hasImages ? images : undefined,
             attachments: kept,
+            // The Crewmate tab draws each file as a row beside their words, never its preview.
+            ...(messageFiles.length ? { files: messageFiles } : {}),
           },
           failed,
         )
@@ -1413,22 +1415,6 @@ export class CardActions {
   }
 
   /**
-   * Whether the first mate, not the card's author, takes a reply on this card. A note its closed
-   * task kept has no crewmate left to answer, nor does a note whose press closes its task; a host
-   * card the first mate answers names it (`Card.answeredBy`); a /feedback reply is a feedback
-   * request for the first mate about the card, never words for its author (docs/feedback.md).
-   */
-  private answeredByFirstmate(card: Card, typed: string, closesTask: boolean): boolean {
-    const task = card.taskId ? this.core.options.tasks.get(card.taskId) : undefined;
-    return (
-      isFeedbackRequest(typed) ||
-      closesTask ||
-      cardAnswerer(card) === "firstmate" ||
-      (task !== undefined && TaskService.isClosed(task))
-    );
-  }
-
-  /**
    * Why text files given with a reply on this card cannot reach its task's computer, asked before
    * anything is recorded, a note's press included, which would otherwise close the note first.
    */
@@ -1439,7 +1425,7 @@ export class CardActions {
     closesTask: boolean,
   ): Error | undefined {
     if (!files?.length || !card.taskId) return undefined;
-    if (this.answeredByFirstmate(card, words.trim(), closesTask)) return undefined;
+    if (this.replyToFirstmate(card, words.trim(), closesTask)) return undefined;
     return this.core.steer.filesRefusal(card.taskId);
   }
 

@@ -227,7 +227,15 @@ export class PlacedSession implements ModelSession {
 
   readonly answersPrompts = true as const;
 
-  prompt(text: string, images?: SessionImage[], order?: string): Promise<void> {
+  async prompt(text: string, images?: SessionImage[], order?: string): Promise<void> {
+    await this.promptOrJoin(text, images, order);
+  }
+
+  promptOrJoin(
+    text: string,
+    images?: SessionImage[],
+    order?: string,
+  ): Promise<undefined | "unread"> {
     if (this.disposed) return Promise.reject(new Error(ENDED_TEXT));
     const orderId = order ?? `prompt:${randomUUID()}`;
     return new Promise<undefined | "unread">((resolve, reject) => {

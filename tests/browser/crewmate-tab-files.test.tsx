@@ -1,6 +1,4 @@
 import type { ChosenFile } from "@shared/attachments";
-import { TURN_IMAGES_MAX } from "@shared/cards";
-import { COMPOSER_NOTICE_WORDS } from "@shared/composer";
 import { CREWMATE_WORDS } from "@shared/crewTranscript";
 import * as m from "@shared/i18n/messages.generated";
 import { expect, test } from "vitest";
@@ -14,11 +12,10 @@ import { stageAtRest } from "./stack";
 import { openSize, openWindow } from "./window";
 
 /**
- * INF-7874's approved plan, part 2: the Crewmate tab's box takes pasted, dropped and chosen
- * pictures and files the way a card's reply does, and sends a line of pictures or files with no
- * words; chosen pictures and Point at marks share one message's pictures, and a refused line
- * keeps everything in it. What the window sends is read where the core would get it,
- * `inf:task:steer`.
+ * The Crewmate tab's box takes pasted, dropped and chosen pictures and files the way a card's
+ * reply does, and sends a line of pictures or files with no words; chosen pictures and Point at
+ * marks share one message's pictures, as many as the home takes, and a refused line keeps
+ * everything in it. What the window sends is read where the core would get it, `inf:task:steer`.
  */
 
 /** A real PNG: a small window drawn on a canvas, as a screenshot the captain would hand over. */
@@ -169,7 +166,8 @@ test("pictures and files given to the Crewmate tab's box every way leave as a li
   await expect.poll(pictures).toBe(0);
   await expect.element(field).toHaveValue("");
 
-  // Two pictures marked with Point at on the task's page leave room for only two more.
+  // Beside two pictures marked with Point at on the task's page, the box takes a whole set where
+  // the first mate lives, as a card's reply does (docs/composer.md, "Paste and limits").
   const { pageQueue, rememberMarked } = await import("../../src/renderer/src/cards/markedPictures");
   const queue = pageQueue(TASK_ID);
   const marks: CardNote[] = [1, 2].map((start) => ({
@@ -197,6 +195,6 @@ test("pictures and files given to the Crewmate tab's box every way leave as a li
     data: png,
   }));
   await userEvent.click(addFiles);
-  await expect.poll(pictures).toBe(TURN_IMAGES_MAX - marks.length);
-  await expect.element(page.getByText(COMPOSER_NOTICE_WORDS["pictures-max"])).toBeVisible();
+  await expect.poll(pictures).toBe(3);
+  expect(document.querySelector('[data-composer-notice="pictures-budget"]')).toBeNull();
 });

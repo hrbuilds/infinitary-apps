@@ -24,7 +24,7 @@ type End =
  * handed as, `heard` once the session's read named that hand-off (`CrewSteer.readInput`).
  */
 type CarriedSteer = { ids: number[]; text: string; handed?: object; heard?: boolean };
-type Batch = { ids: number[]; steers: CarriedSteer[] };
+type Batch = { ids: number[]; steers: CarriedSteer[]; prompt: number[] };
 type Phase =
   | { kind: "idle" | "stopped" }
   | {
