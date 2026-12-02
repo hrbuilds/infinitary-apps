@@ -1021,7 +1021,7 @@ export class CrewSteer {
    * A turn's prompt is handed to its session. The inputs of the turn before stay handed, since a
    * session can say it read one after the next turn starts; older ones its session never read
    * are gone. Its brief's receipt keeps where the prompt's context starts
-   * (`TaskService.notePromptContext`).
+   * (`TaskTurns.notePromptContext`).
    */
   handPrompt(
     task: TaskRuntime,
@@ -1037,7 +1037,7 @@ export class CrewSteer {
       ...(task.handedInputs ?? []).filter((given) => given.turn === turn - 1),
       { ...handedInput(prompt, rows, turn, order), ...(taken ? { taken } : {}) },
     ];
-    this.core.options.tasks.notePromptContext(task.id, rows, prompt, context);
+    this.core.options.tasks.turns.notePromptContext(task.id, rows, prompt, context);
   }
 
   /**
@@ -1088,7 +1088,7 @@ export class CrewSteer {
       return;
     }
     // A steer recorded only once its session took it holds no event yet: noted then (`noteRead`).
-    if (this.core.options.tasks.notePromptRows(task.id, input.rows, note) > 0)
+    if (this.core.options.tasks.turns.notePromptRows(task.id, input.rows, note) > 0)
       task.handedInputs = task.handedInputs?.filter((given) => given !== input);
     else input.read = note;
   }
@@ -1097,7 +1097,7 @@ export class CrewSteer {
   private noteRead(task: TaskRuntime, rows: readonly number[]): void {
     for (const input of task.handedInputs ?? []) {
       if (!input.read || !input.rows.some((row) => rows.includes(row))) continue;
-      this.core.options.tasks.notePromptRows(task.id, input.rows, input.read);
+      this.core.options.tasks.turns.notePromptRows(task.id, input.rows, input.read);
       task.handedInputs = task.handedInputs?.filter((given) => given !== input);
     }
   }

@@ -253,7 +253,7 @@ type SessionEntries = { file: string; entries: readonly JsonRecord[] };
 /**
  * The brief a first prompt served, whole, and for each prompt that served it, by `promptDigest`,
  * how long the context it added after the lane's messages was and which lane rows it carried
- * (`TaskService.notePromptContext`).
+ * (`TaskTurns.notePromptContext`).
  */
 type ServedBrief = { text: string; contexts: Readonly<Record<string, unknown>> };
 

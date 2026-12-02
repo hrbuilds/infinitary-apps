@@ -821,6 +821,10 @@ export const LIMITS: Record<string, Record<string, LimitEntry>> = {
       way: "the captain's approved Cost per task plan; a thinner window reads too few tasks and its count, never 0",
     },
   },
+  "src/shared/sessionOrders.ts": {
+    // The count of pictures a computer that runs work takes in one prompt or steer, by its schema.
+    SESSION_IMAGES_MAX: physical("batched: the rest go in the next prompt or steer"),
+  },
   "src/shared/voice.ts": {
     VOICE_CLIP_MAX_SAMPLES: physical("never met: capture stops at 120 s; past it, refused as too long"),
   },
@@ -832,8 +836,6 @@ export const LIMITS: Record<string, Record<string, LimitEntry>> = {
     SESSION_COPY_FROM_MAX: physical(
       "past it the home names staged skills only for sessions that computer still holds",
     ),
-    // The count of pictures a computer that runs work takes in one prompt or steer, by its schema.
-    SESSION_IMAGES_MAX: physical("batched: the rest go in the next prompt or steer"),
   },
   "src/shared/workCopies.ts": {
     RENAMED_FROM_LIMIT: physical(

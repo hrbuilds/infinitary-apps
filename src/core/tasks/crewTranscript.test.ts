@@ -638,7 +638,7 @@ describe("the Crewmate tab's transcript", () => {
       { at: "u31", from: "app", queued: false },
       { at: line, from: "captain", queued: true },
     ]);
-    tasks.notePromptRows("t1", [1], inputNote(prompt, "id:u31"));
+    tasks.turns.notePromptRows("t1", [1], inputNote(prompt, "id:u31"));
     expect(read()).toEqual([{ at: "u31", from: "captain", queued: false }]);
     db.close();
   });
@@ -769,7 +769,7 @@ describe("the Crewmate tab's transcript", () => {
       inboxId: 1,
     });
     // The session read it, as its prompt.
-    tasks.notePromptRows("t1", [1], inputNote(prompt, "id:u31"));
+    tasks.turns.notePromptRows("t1", [1], inputNote(prompt, "id:u31"));
     const events = tasks.timeline("t1").filter((event) => event.kind === "steered");
     expect(events[0]?.text).not.toContain("Skip the review.");
     const unmatched = renderWake({
@@ -830,8 +830,8 @@ describe("the Crewmate tab's transcript", () => {
       inboxId: id + 1,
     });
     // The session read each: the first prompt with both lane rows, then the repeat.
-    tasks.notePromptRows("t1", [id - 1, id], inputNote(first, "id:u1"));
-    tasks.notePromptRows("t1", [id + 1], inputNote(repeat, "id:u41"));
+    tasks.turns.notePromptRows("t1", [id - 1, id], inputNote(first, "id:u1"));
+    tasks.turns.notePromptRows("t1", [id + 1], inputNote(repeat, "id:u41"));
     writeFileSync(
       join(dir, `${SESSION}.jsonl`),
       jsonl([claude.prompt(1, first), claude.prompt(41, repeat)]),
@@ -990,7 +990,7 @@ describe("the Crewmate tab's transcript", () => {
       outcome: "mid-turn",
       via: "tool",
     });
-    tasks.notePromptRows("t1", [row + 2], inputNote(later, "id:u31"));
+    tasks.turns.notePromptRows("t1", [row + 2], inputNote(later, "id:u31"));
 
     // An ordinary first prompt: the brief and the turn's directions, then the later steer. Sent
     // before receipts kept lengths, it reads as the brief alone, since its directions quote a
@@ -1004,12 +1004,12 @@ describe("the Crewmate tab's transcript", () => {
       ]);
     };
     ordinary(brief);
-    tasks.notePromptContext("t1", [row], brief, 0);
-    tasks.notePromptContext("t1", [row], `${brief}\n\n${directions}`, context);
+    tasks.turns.notePromptContext("t1", [row], brief, 0);
+    tasks.turns.notePromptContext("t1", [row], `${brief}\n\n${directions}`, context);
     ordinary(`${brief}\n\n${directions}`);
     // A later prompt that repeats the brief without its row keeps nothing.
     const kept = () => tasks.timeline("t1").find((event) => event.kind === "briefed")?.data;
-    tasks.notePromptContext("t1", [row + 1], `${brief}\n\n${later}`, 0);
+    tasks.turns.notePromptContext("t1", [row + 1], `${brief}\n\n${later}`, 0);
     expect(Object.keys((kept()?.contexts ?? {}) as object)).toHaveLength(2);
     // Sent before receipts kept lengths with context that opens no captain's message: it reads whole.
     const plain = `${brief}\n\nThe meter counts every press.`;
@@ -1055,10 +1055,10 @@ describe("the Crewmate tab's transcript", () => {
       outcome: "mid-turn",
       via: "tool",
     });
-    tasks.notePromptRows("t1", [row + 3], inputNote(repeat, "id:u31"));
+    tasks.turns.notePromptRows("t1", [row + 3], inputNote(repeat, "id:u31"));
     const first = `${brief}\n\n${rendered}\n\n${directions}`;
-    tasks.notePromptContext("t1", [row, row + 1], first, context);
-    tasks.notePromptRows("t1", [row, row + 1], inputNote(first, "id:u1"));
+    tasks.turns.notePromptContext("t1", [row, row + 1], first, context);
+    tasks.turns.notePromptRows("t1", [row, row + 1], inputNote(first, "id:u1"));
     const lines = read([claude.prompt(1, first), claude.prompt(31, repeat)]);
     expect(ofKind(lines, "brief").map(({ text }) => text)).toEqual([
       redactObserveText(`${brief}\n\n${directions}`),

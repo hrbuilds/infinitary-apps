@@ -15,8 +15,8 @@ import {
   opensPullRequest,
   type RepoDelivery,
 } from "@shared/repos";
+import { SESSION_IMAGES_MAX, SESSION_ORDER_ROOM } from "@shared/sessionOrders";
 import { cutText } from "@shared/textCut";
-import { SESSION_IMAGES_MAX, SESSION_ORDER_ROOM } from "@shared/work";
 import { AttachmentUnavailableError, loadImages } from "../attachments";
 import { capWithOverflow } from "../overflow";
 import type { CrewStatusEntry } from "../pi/crewTools";

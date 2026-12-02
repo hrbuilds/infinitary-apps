@@ -328,14 +328,8 @@ export function createCoreDispatcher(options: CoreDispatcherOptions): CoreDispat
     "inf:task:steer": async (taskId, text, more) => {
       if (!isFeedbackRequest(text))
         return services.supervisor.steer.steerFromCrewmateTab(taskId, text, more);
-      await services.firstmate.converse(
-        prepareComposerTurn({
-          text,
-          taskId,
-          ...(more?.images ? { images: more.images } : {}),
-          ...(more?.files ? { files: more.files } : {}),
-        }),
-      );
+      const { images, files } = more ?? {};
+      await services.firstmate.converse(prepareComposerTurn({ text, taskId, images, files }));
       return { ok: true as const };
     },
     "inf:task:interrupt": (taskId) => services.supervisor.steer.interruptFromCrewmateTab(taskId),

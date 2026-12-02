@@ -39,6 +39,7 @@ import { keptRecoveryWaySchema, workWaitSchema } from "./recovery";
 import { requiredActionRevisionInputSchema, requiredActionsSchema } from "./requiredActions";
 import { runbookSkillFilesSchema } from "./runbooks";
 import { sourceIdentitySchema } from "./selfSource";
+import { inputReadEventSchema, SESSION_IMAGES_MAX } from "./sessionOrders";
 import { placedCompactionSchema } from "./summaryPoint";
 import { heldSignInSchema, taskBrowserFactSchema, taskBrowserFrameSchema } from "./taskBrowser";
 import { toolObservationSchema } from "./toolCompletion";
@@ -166,18 +167,6 @@ export function placedTaskFolders(tasksDir: string, task: string, worktreesDir?:
 }
 
 const modelRefSchema = z.object({ provider: z.string().min(1), id: z.string().min(1) });
-
-/** The most pictures one prompt or steer carries to a computer that runs work. */
-export const SESSION_IMAGES_MAX = 16;
-
-/**
- * Room one prompt or steer's frame on the work link keeps beside the lane rows chosen for it: the
- * invoke envelope, the order's own fields and a steer's opening line. The rows' words and base64
- * pictures go up to the connection's frame (`CONNECTION_MAX_FRAME_BYTES`) less this; the rest go in
- * the next prompt or steer. A prompt's own context is measured as it is sent, not reserved here
- * (`ModelSession.promptOverflow`).
- */
-export const SESSION_ORDER_ROOM = 8 * 1024;
 
 const sessionImageSchema = z.object({
   mimeType: z.string().min(1).max(64),
@@ -359,17 +348,7 @@ export const placedEventSchema = z.union([
      */
     z.object({ type: z.literal("context_compacted") }),
     z.object({ type: z.literal("request_started") }),
-    /**
-     * `entry` names the record entry that holds the input and `order` the order id the home gave
-     * the prompt or steer, so the read goes to that send and never another with the same words;
-     * a home before them reads neither.
-     */
-    z.object({
-      type: z.literal("input_read"),
-      textSha256: z.string(),
-      entry: z.string().optional(),
-      order: z.string().optional(),
-    }),
+    inputReadEventSchema,
     z.object({ type: z.literal("continuation_started") }),
     z.object({
       type: z.literal("continuation_ended"),
