@@ -94,8 +94,9 @@ type Waiting = {
 const ORDER_ADDED_BYTES = 4 * 1024;
 
 /**
- * A prompt order as the home sends it to a computer that runs work: one writer for the order sent
- * and for one weighed without a session (`candidateFrameBytes`).
+ * A prompt order as the home sends it to a computer that runs work, and with no summary rule a
+ * steer order: one writer for the order sent and for one weighed without a session
+ * (`candidateFrameBytes`).
  */
 export function promptOrderArgs(
   orderId: string,
@@ -275,14 +276,10 @@ export class PlacedSession implements ModelSession {
 
   async steer(text: string, images?: SessionImage[], order?: string): Promise<void> {
     if (this.disposed) throw new Error(ENDED_TEXT);
-    const asked = this.send("inf:session:steer", [
-      {
-        orderId: order ?? `steer:${randomUUID()}`,
-        task: this.link.task,
-        text,
-        ...(images?.length ? { images } : {}),
-      },
-    ]).then(({ delivered }) => {
+    const asked = this.send(
+      "inf:session:steer",
+      promptOrderArgs(order ?? `steer:${randomUUID()}`, this.link.task, text, images, undefined),
+    ).then(({ delivered }) => {
       // No turn ran there to take them: the words are left over, newest
       // last, and the turn's end here gives them back.
       if (!delivered) this.undelivered.push(text);

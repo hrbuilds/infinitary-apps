@@ -233,10 +233,11 @@ export class CrewFacts {
 
   /**
    * Why lane row `id` cannot go to its task's session now, or undefined when it can: a framed
-   * link refused it (`refused`), a session on this Mac has no frame, and the order a prompt would
-   * carry it in now, under `remark` when it goes back under a new mark, still passes the frame
-   * (`candidateFrameBytes`). `bare` when its line alone would, which every link that runs work
-   * frames alike, and `context` when only what its prompt carries beside it does.
+   * link refused it (`refused`), a session on this Mac has no frame, and the order that would
+   * carry it now - a native steer into a running turn, or else the next prompt - under `remark`
+   * when it goes back under a new mark, still passes the frame (`candidateFrameBytes`). `bare`
+   * when its line alone would, which every link that runs work frames alike, and `context` when
+   * only what its prompt carries beside it does.
    */
   guidanceUnfit(taskId: string, id: number, remark?: Remark): GuidanceUnfit | undefined {
     const refused = guidanceOf(this.core.options.inbox.get(id)?.facts)?.refused;

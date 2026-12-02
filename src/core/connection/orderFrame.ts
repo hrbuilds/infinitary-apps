@@ -16,10 +16,20 @@ export class OrderTooLongError extends Error {
   }
 }
 
-/** The bytes an order takes on the link as `Connection.ask` frames it, its request id at its longest. */
-export function orderFrameBytes(channel: string, args: unknown): number {
+/**
+ * The bytes an order takes on the link as `Connection.ask` frames it under request id `id`, at its
+ * longest unless given. The id is the connection's next count when the order goes, unknown before.
+ */
+export function orderFrameBytes(
+  channel: string,
+  args: unknown,
+  id: number = Number.MAX_SAFE_INTEGER,
+): number {
   return Buffer.byteLength(
-    JSON.stringify({ t: "invoke", id: Number.MAX_SAFE_INTEGER, channel, args: invokeArgs(args) }),
+    JSON.stringify({ t: "invoke", id, channel, args: invokeArgs(args) }),
     "utf8",
   );
 }
+
+/** The first request id `Connection.ask` gives, and so the shortest. */
+export const FIRST_REQUEST_ID = 1;

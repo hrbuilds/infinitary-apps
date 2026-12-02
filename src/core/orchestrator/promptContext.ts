@@ -1,5 +1,5 @@
 import { CONNECTION_MAX_FRAME_BYTES } from "@shared/connection";
-import { orderFrameBytes } from "../connection/orderFrame";
+import { FIRST_REQUEST_ID, orderFrameBytes } from "../connection/orderFrame";
 import { renderDirections } from "../knowledge/directions";
 import { capWithOverflow } from "../overflow";
 import { promptOrderArgs } from "../placed/placedSession";
@@ -77,14 +77,17 @@ export function composePrompt(
 export type Remark = { mark: number; scope?: string };
 
 /**
- * The frame bytes on its computer's link of the prompt that would carry lane row `id` alone now:
- * its line under `remark` when given, a started task in the backlog's lead, a renewed
- * conversation's reason, a report the last turn kept, the directions, the other pending requests,
- * the review assignment and the home's summary rule, framed as `Connection.ask` frames it with its
- * request id at its longest. Read without claiming, telling or writing anything. A task with no
+ * The frame bytes on its computer's link of the order that would carry lane row `id` alone now, as
+ * it goes back on the lane (`InboxStore.putBack`): its line under `remark` when given, with no
+ * replay note for a cut turn, framed as `Connection.ask` frames it under the shortest request id,
+ * so an order it weighs past the frame passes it under any id, and one it lets through that the
+ * connection's own count makes longer is refused there unsent. A running turn that takes steers
+ * takes the row as a native steer, its line alone (`CrewWatch.sweepTaskLane`); otherwise the next
+ * prompt carries it, with a started task in the backlog's lead, a renewed conversation's reason, a
+ * report the last turn kept, the directions, the other pending requests, the review assignment and
+ * the home's summary rule. Read without claiming, telling or writing anything. A task with no
  * runtime opens a new conversation, which hears the directions; a review assignment counts as
- * last served. `bare` weighs the line alone, with nothing a prompt adds beside it and the
- * shortest summary rule.
+ * last served. `bare` weighs the shortest order any route makes of the line: a steer.
  */
 export function candidateFrameBytes(
   core: CrewCore,
@@ -96,15 +99,20 @@ export function candidateFrameBytes(
   if (!row) return 0;
   const facts =
     remark && row.facts ? remarkGuidance(row.facts, remark.mark, remark.scope) : row.facts;
-  const lines = laneTurnText([{ ...row, facts }]);
+  const lines = laneTurnText([{ ...row, facts, cuts: 0 }]);
   const refs = rowAttachments([row]);
   // Base64 data is written into JSON as it is, so each picture adds its encoded length to an
   // order whose own pictures carry no data.
   const pictures = refs.reduce((sum, ref) => sum + Math.ceil(ref.bytes / 3) * 4, 0);
   const images = refs.map((ref) => ({ mimeType: ref.mimeType, data: "" }));
-  const frame = (text: string, order: readonly number[], rule: SessionCompaction) =>
+  const frame = (
+    channel: "inf:session:prompt" | "inf:session:steer",
+    text: string,
+    order: readonly number[],
+    rule: SessionCompaction | undefined,
+  ) =>
     orderFrameBytes(
-      "inf:session:prompt",
+      channel,
       promptOrderArgs(
         // The order's name as `laneOrder` writes it, its random part as long.
         `rows:${order.join(",")}:00000000`,
@@ -113,9 +121,9 @@ export function candidateFrameBytes(
         images,
         rule,
       ),
+      FIRST_REQUEST_ID,
     ) + pictures;
-  // The shortest rule any summary setting writes: "Each model's limit" names nothing.
-  if (bare) return frame(lines, [id], {});
+  if (bare || steersNow(core, taskId)) return frame("inf:session:steer", lines, [id], undefined);
   const task = core.tasks.get(taskId);
   const leading = core.options.inbox
     .pending(taskId, core.now(), { maxAttempts: INBOX_ATTEMPT_MAX })
@@ -140,7 +148,21 @@ export function candidateFrameBytes(
     },
     true,
   );
-  return frame(served, ids, summaryRule(core));
+  return frame("inf:session:prompt", served, ids, summaryRule(core));
+}
+
+/**
+ * Whether a row put back on the lane now goes into the running turn as a native steer, as
+ * `CrewSteer.steerInternal` and `CrewWatch.sweepTaskLane` route the first mate's message and the
+ * rows it puts back: a turn running there that takes steers, its lane neither held nor waiting in
+ * the backlog.
+ */
+function steersNow(core: CrewCore, taskId: string): boolean {
+  const task = core.tasks.get(taskId);
+  if (!task?.session || task.turn.closing || !task.turn.busy || !task.turn.running) return false;
+  if (core.facts.inBacklog(taskId) || core.facts.laneHeld(taskId)) return false;
+  if (core.facts.outOfReach(taskId) || core.updates.heldForUpdate(taskId)) return false;
+  return core.watch.takesSteersMidTurn(task);
 }
 
 /** The summary rule a crewmate's prompt carries now, as its session's spec reads it (`CrewSessions`). */
@@ -150,9 +172,9 @@ function summaryRule(core: CrewCore): SessionCompaction {
 }
 
 /**
- * What a link's refusal of lane row `id` says for good (`refused`): `bare` when its line alone
- * passes every framed link's limit, `context` when it passed only with what its prompt carried
- * beside it, undefined when no link refused it.
+ * What a link's refusal of lane row `id` says for good (`refused`): `bare` when its line alone, in
+ * the shortest order any route makes of it, passes every framed link's limit, `context` when it
+ * passed only with what its order carried beside it, undefined when no link refused it.
  */
 export function refusedKind(core: CrewCore, taskId: string, id: number): GuidanceUnfit | undefined {
   const row = core.options.inbox.get(id);

@@ -108,7 +108,7 @@ import {
   replayOf,
 } from "./journal";
 import { type OpenLocalDoor, openLocalDoor } from "./localDoor";
-import { OrderTooLongError } from "./orderFrame";
+import { FIRST_REQUEST_ID, OrderTooLongError } from "./orderFrame";
 
 /** A phone says how long its catch-up took (`catch-up-shown.md`). */
 const CATCH_UP_SHOWN_CHANGE = contractChange(CATCH_UP_SHOWN);
@@ -325,7 +325,7 @@ export function startConnection(options: ConnectionOptions): HomeConnection {
   let run: Run | null = null;
   let closed = false;
   let tail = Promise.resolve();
-  let nextAsk = 1;
+  let nextAsk = FIRST_REQUEST_ID;
   /** Why changes wait while the first mate moves to another computer; null otherwise. */
   let moving: string | null = null;
   const windowAsked = heldAsks<Client>();
